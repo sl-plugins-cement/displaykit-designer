@@ -5,24 +5,32 @@ const Inspector = (() => {
   const pct = (p) => (['sx', 'sy', 'opacity'].includes(p) ? 100 : 1);
   const display = (l, p) => fnum(value(l, p, S.time) * pct(p));
   const keyButton = (p) =>
-    '<button class="k" data-key="' + p + '" title="Toggle ' + props[p] + ' keyframe">' + icon('key', 14) + '</button>';
+    '<button class="k" data-key="' +
+    p +
+    '" title="' +
+    tr('Toggle {0} keyframe', tr(props[p])) +
+    '">' +
+    icon('key', 14) +
+    '</button>';
   const number = (p, label, unit = '') =>
-    '<div class="num"><b title="Drag to adjust" data-slide="' +
+    '<div class="num"><b title="' +
+    tr('Drag to adjust') +
+    '" data-slide="' +
     p +
     '">' +
-    label +
+    tr(label) +
     '</b>' +
     '<input type="number" step="any" data-val="' +
     p +
     '" aria-label="' +
-    (props[p] || label) +
+    tr(props[p] || label) +
     '"><small>' +
     unit +
     '</small>' +
     (props[p] ? keyButton(p) : '') +
     '</div>';
   const pair = (a, b, c = '') => '<div class="pair">' + a + b + c + '</div>';
-  const head = (name, extra = '') => '<h3>' + name + '<div class="spacer"></div>' + extra + '</h3>';
+  const head = (name, extra = '') => '<h3>' + tr(name) + '<div class="spacer"></div>' + extra + '</h3>';
   const easingNames = {
     linear: 'Linear',
     smooth: 'Ease in & out',
@@ -53,7 +61,11 @@ const Inspector = (() => {
     $('#interpolation').value = custom ? 'custom' : e;
     $('#interpolation').disabled = !keys.length;
     $('#easeLabel').textContent =
-      keys.length > 1 ? keys.length + ' keys' : keys.length ? 'From ' + fnum(keys[0].k.t) + 's' : 'Select a key';
+      keys.length > 1
+        ? tr('{0} keys', keys.length)
+        : keys.length
+          ? tr('From {0}s', fnum(keys[0].k.t))
+          : tr('Select a key');
     c.style.cursor = keys.length ? 'crosshair' : 'default';
     const g = c.getContext('2d');
     g.setTransform(2, 0, 0, 2, 0, 0);
@@ -97,21 +109,28 @@ const Inspector = (() => {
     return (
       '<section>' +
       head('Interpolation', '<small id="easeLabel"></small>') +
-      '<div class="pair"><select id="easeProp" aria-label="Animated channel" ' +
+      '<div class="pair"><select id="easeProp" aria-label="' +
+      tr('Animated channel') +
+      '" ' +
       (S.keys.length ? 'disabled' : '') +
       '>' +
       (S.keys.length
-        ? '<option>Selection</option>'
+        ? '<option>' + tr('Selection') + '</option>'
         : list
             .map(
-              (p) => '<option value="' + p + '" ' + (targetProp === p ? 'selected' : '') + '>' + props[p] + '</option>'
+              (p) =>
+                '<option value="' + p + '" ' + (targetProp === p ? 'selected' : '') + '>' + tr(props[p]) + '</option>'
             )
             .join('')) +
-      '</select><select id="interpolation" aria-label="Outgoing interpolation">' +
+      '</select><select id="interpolation" aria-label="' +
+      tr('Outgoing interpolation') +
+      '">' +
       Object.entries(easingNames)
-        .map(([v, n]) => '<option value="' + v + '">' + n + '</option>')
+        .map(([v, n]) => '<option value="' + v + '">' + tr(n) + '</option>')
         .join('') +
-      '</select></div><canvas id="curve" width="480" height="212" title="Drag to edit the outgoing Bézier curve"></canvas></section>'
+      '</select></div><canvas id="curve" width="480" height="212" title="' +
+      tr('Drag to edit the outgoing Bézier curve') +
+      '"></canvas></section>'
     );
   }
   function render() {
@@ -128,16 +147,20 @@ const Inspector = (() => {
         field('fps', 'Frames / sec', d.fps, 'number', 'min="1" max="120"') +
         field('background', 'Background', d.background, 'color') +
         '<p>1920 × 1080 · ' +
-        d.layers.length +
-        ' layers<br>' +
-        DK.elementCount(d).toLocaleString() +
-        ' DisplayKit elements per viewer</p></section>' +
+        tr('{0} layers', d.layers.length) +
+        '<br>' +
+        tr('{0} DisplayKit elements per viewer', DK.elementCount(d).toLocaleString()) +
+        '</p></section>' +
         '<section>' +
         head('Soundtrack', button('audio', 'Open local audio')) +
-        '<input name="audioPath" aria-label="Runtime audio path" maxlength="512" placeholder="assets/audio/…" value="' +
+        '<input name="audioPath" aria-label="' +
+        tr('Runtime audio path') +
+        '" maxlength="512" placeholder="assets/audio/…" value="' +
         esc(d.audioPath) +
         '">' +
-        '<p>Open audio to preview it locally. C# includes the path for your playback code.</p></section>' +
+        '<p>' +
+        tr('Open audio to preview it locally. C# includes the path for your playback code.') +
+        '</p></section>' +
         '<section>' +
         head('Scene markers', button('marker', 'Add marker')) +
         d.markers
@@ -158,7 +181,11 @@ const Inspector = (() => {
       return;
     }
     const color =
-      '<div class="fillLine"><input type="color" data-val="color" aria-label="Fill color"><input data-hex maxlength="7" aria-label="Hex color">' +
+      '<div class="fillLine"><input type="color" data-val="color" aria-label="' +
+      tr('Fill color') +
+      '"><input data-hex maxlength="7" aria-label="' +
+      tr('Hex color') +
+      '">' +
       keyButton('color') +
       '</div>';
     box.innerHTML =
@@ -166,8 +193,12 @@ const Inspector = (() => {
       icon(l.type, 18) +
       '<input id="rename" value="' +
       esc(l.name) +
-      '" maxlength="100" aria-label="Layer name">' +
-      (S.sel.length > 1 ? '<small>' + S.sel.length + ' selected</small>' : '<small>' + types[l.type] + '</small>') +
+      '" maxlength="100" aria-label="' +
+      tr('Layer name') +
+      '">' +
+      (S.sel.length > 1
+        ? '<small>' + tr('{0} selected', S.sel.length) + '</small>'
+        : '<small>' + tr(types[l.type]) + '</small>') +
       '</div>' +
       '<fieldset ' +
       (frozen(l) ? 'disabled' : '') +
@@ -175,19 +206,28 @@ const Inspector = (() => {
       (S.sel.length === 1 && controls.editCues && CueEditor.owner(l)
         ? '<section><button type="button" class="jump active" data-act="editCues">' +
           icon('text') +
-          'Edit caption cues</button></section>'
+          tr('Edit caption cues') +
+          '</button></section>'
         : '') +
       '<section>' +
       head('Transform', button('key', 'Key all transforms  I')) +
-      '<label>Position</label>' +
+      '<label>' +
+      tr('Position') +
+      '</label>' +
       pair(number('x', 'X'), number('y', 'Y')) +
-      '<label>Size</label>' +
+      '<label>' +
+      tr('Size') +
+      '</label>' +
       pair(number('w', 'W'), number('h', 'H')) +
-      '<label>Scale ' +
+      '<label>' +
+      tr('Scale') +
+      ' ' +
       button('link', 'Link scale axes', S.linked ? 'link' : 'unlinked', S.linked ? 'linked' : '') +
       '</label>' +
       pair(number('sx', 'X', '%'), number('sy', 'Y', '%')) +
-      '<label>Rotation</label>' +
+      '<label>' +
+      tr('Rotation') +
+      '</label>' +
       number('rotation', 'R', '°') +
       '</section>' +
       '<section>' +
@@ -199,11 +239,19 @@ const Inspector = (() => {
           ? number('thickness', 'Stroke', 'px')
           : '') +
       (l.type === 'text'
-        ? '<div class="pair caption"><textarea id="caption" data-val="text" maxlength="4096" aria-label="Caption"></textarea>' +
+        ? '<div class="pair caption"><textarea id="caption" data-val="text" maxlength="4096" aria-label="' +
+          tr('Caption') +
+          '"></textarea>' +
           keyButton('text') +
           '</div>' +
           pair(
-            '<select id="font" aria-label="Font"><option value="RobotoMonoBold">Mono bold</option><option value="RobotoMedium">Medium</option></select>',
+            '<select id="font" aria-label="' +
+              tr('Font') +
+              '"><option value="RobotoMonoBold">' +
+              tr('Mono bold') +
+              '</option><option value="RobotoMedium">' +
+              tr('Medium') +
+              '</option></select>',
             number('fontSize', 'Size')
           )
         : '') +
@@ -216,7 +264,13 @@ const Inspector = (() => {
       '</section>' +
       '<section>' +
       head('Hierarchy') +
-      '<label>Parent</label><select id="parent" aria-label="Parent layer"><option value="">Stage</option>' +
+      '<label>' +
+      tr('Parent') +
+      '</label><select id="parent" aria-label="' +
+      tr('Parent layer') +
+      '"><option value="">' +
+      tr('Stage') +
+      '</option>' +
       d.layers
         .filter((a) => group(a) && a !== l && !S.tree.ancestors(a).includes(l))
         .map(

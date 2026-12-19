@@ -73,7 +73,7 @@ const Timeline = (() => {
           'px" class="diamond ' +
           (chosen ? 'chosen' : '') +
           '" title="' +
-          esc(fmt(t) + '  ' + list.map((a) => props[a.p]).join(', ')) +
+          esc(fmt(t) + '  ' + list.map((a) => tr(props[a.p])).join(', ')) +
           '"></b>'
       );
     }
@@ -83,7 +83,7 @@ const Timeline = (() => {
     const a = S.sel.includes(l.id),
       open = S.expanded.has(l.id);
     const dots = p ? new Map(entries(l, p).map((a) => [a.k.t, [a]])) : summarize(l);
-    const name = p ? props[p] : l.name;
+    const name = p ? tr(props[p]) : l.name;
     const span =
       '<div class="range" style="left:' +
       toX(l.start) +
@@ -142,7 +142,7 @@ const Timeline = (() => {
           '<button data-marker="' +
           i +
           '" title="' +
-          esc(m.name + ' · drag to move, double-click to edit') +
+          esc(m.name + ' · ' + tr('drag to move, double-click to edit')) +
           '" style="left:' +
           toX(m.time) +
           'px">' +
@@ -184,7 +184,9 @@ const Timeline = (() => {
     track.innerHTML =
       '<div id="sheet" style="width:' +
       Math.ceil(left + width + 35) +
-      'px"><div class="ruler"><div class="laneTitle"><span>Layer / channel</span>' +
+      'px"><div class="ruler"><div class="laneTitle"><span>' +
+      tr('Layer / channel') +
+      '</span>' +
       button('collapse', 'Collapse tracks', 'up') +
       '</div><div class="lane">' +
       ruler +
@@ -304,7 +306,7 @@ const Timeline = (() => {
         });
       },
       exists ? 'Update' : 'Add marker',
-      exists ? '<button type="button" data-act="removeMarker">Remove</button>' : ''
+      exists ? '<button type="button" data-act="removeMarker">' + tr('Remove') + '</button>' : ''
     );
     controls.removeMarker = () => {
       edit(() => (S.doc.markers = S.doc.markers.filter((a) => a !== m)));
@@ -374,7 +376,7 @@ const Timeline = (() => {
         S.doc.audioPath = 'assets/audio/' + file.name;
         if (estimate && !S.doc.beats) S.doc.beats = estimate;
       });
-      toast(estimate ? 'Estimated ' + estimate.bpm + ' BPM · adjust in Beat tools' : 'Audio linked locally');
+      toast(estimate ? tr('Estimated {0} BPM · adjust in Beat tools', estimate.bpm) : 'Audio linked locally');
     } catch (err) {
       if (ticket === pending) {
         toast('Choose a supported audio file');

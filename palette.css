@@ -1,0 +1,83 @@
+#fillPalette {
+  gap: 2px;
+  margin-left: 2px;
+}
+#fillPalette span {
+  width: 16px;
+  height: 16px;
+  border: 1px solid #ffffff55;
+  background: var(--fill);
+  border-radius: 4px;
+}
+#fillPalette svg {
+  width: 12px;
+}
+#fillPalette[aria-expanded='true'] {
+  background: #a18aff22;
+  color: var(--light);
+}
+#colorPanel {
+  position: fixed;
+  z-index: 125;
+  width: min(294px, calc(100vw - 12px));
+  max-height: calc(100dvh - 12px);
+  overflow: auto;
+  padding: 14px;
+  background: #23242c;
+  color: var(--ink);
+  border: 1px solid #40414e;
+  border-radius: 10px;
+  box-shadow:
+    0 14px 48px #0008,
+    0 4px 16px #0005;
+}
+#colorPanel strong,
+#colorPanel small {
+  display: block;
+  margin-bottom: 10px;
+}
+#colorPanel small {
+  margin-top: 14px;
+  color: #bcc1d2;
+  font-size: 12px;
+}
+.colorGrid {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 5px;
+}
+.colorGrid button {
+  padding: 0;
+  min-width: 0;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  border: 1px solid #ffffff18;
+  border-radius: 4px;
+}
+.colorGrid button[aria-pressed='true'] {
+  box-shadow:
+    0 0 0 1px #1b1b20,
+    0 0 0 2px var(--light);
+}
+.colorGrid button:hover,
+.colorGrid button:focus-visible {
+  outline: 1px solid white;
+  outline-offset: 1px;
+  scale: 1.08;
+}
+#colorPanel form {
+  display: grid;
+  grid-template-columns: 44px 1fr 34px;
+  gap: 8px;
+  border-top: 1px solid var(--line);
+  margin-top: 14px;
+  padding-top: 12px;
+}
+#colorPanel input[type='text'] {
+  font: 13px var(--mono);
+}
+#colorPanel form button {
+  padding: 0;
+  margin: 0;
+}

@@ -115,3 +115,53 @@ test('one cue sheet makes a movable stack of panels and styled captions', () => 
   assert.deepEqual([title.text, title.fontSize, title.color, title.start, title.end], ['READY', 72, '#ffc461', 1, 4]);
   DK.validate(s.doc);
 });
+
+test('Chinese preset search and labels preserve project data and English identifiers', () => {
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  const root = { lang: 'en' };
+  const context = vm.createContext({ document: { documentElement: root } });
+  for (const file of ['i18n', 'zh-library', 'zh-dialogs', 'zh'])
+    vm.runInContext(fs.readFileSync(require.resolve('./' + file + '.js'), 'utf8'), context);
+  const { tr } = context;
+  const labels = new Set([...Object.values(DK.looks), ...Object.values(DK.props), ...Object.values(DK.types)]);
+  for (const rig of DK.rigs) {
+    labels
+      .add(rig.name)
+      .add(rig.description)
+      .add(rig.category || 'Motion rigs');
+    for (const field of Object.values(rig.fields)) {
+      labels.add(field.label);
+      for (const option of Object.values(field.options || {})) labels.add(option);
+    }
+  }
+  for (const label of labels) {
+    root.lang = 'en';
+    assert.equal(tr(label), label);
+    const searchable = tr.zh(label);
+    root.lang = 'zh-CN';
+    assert.equal(tr(label), searchable);
+    if (/[A-Za-z]/.test(label)) assert.match(tr(label), /[\u3400-\u9fff]/, label);
+  }
+  assert.equal(tr('{0} layers', 3), '3 个图层');
+  assert.equal(tr('untouched {0}'), 'untouched {0}');
+  root.lang = 'en';
+  assert.equal(tr('{0} layers', 3), '3 layers');
+  assert.equal(tr('Caption cues'), 'Caption cues');
+});
+
+test('translation templates retain their placeholders and have unique keys', () => {
+  const vm = require('node:vm');
+  const fs = require('node:fs');
+  const seen = new Set();
+  const slots = (text) => (text.match(/\{\d+\}/g) || []).sort();
+  function registerZh(strings) {
+    for (const [label, translation] of Object.entries(strings)) {
+      assert.ok(!seen.has(label), label);
+      seen.add(label);
+      assert.deepEqual(slots(translation), slots(label), label);
+    }
+  }
+  for (const file of ['zh-library', 'zh-dialogs', 'zh'])
+    vm.runInNewContext(fs.readFileSync(require.resolve('./' + file + '.js'), 'utf8'), { registerZh });
+});

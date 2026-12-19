@@ -32,13 +32,13 @@ const CueEditor = (() => {
             : f.type === 'color'
               ? typeof v === 'string' && /^#[\da-f]{6}$/i.test(v)
               : Number.isFinite(v) && v >= f.min && v <= f.max;
-      if (!ok) throw Error('Check the saved ' + f.label + ' in Code view.');
+      if (!ok) throw Error(tr('Check the saved {0} in Code view.', tr(f.label)));
       values[name] = v;
     }
     return values;
   }
   function build(root, source) {
-    const [group, ...rows] = rig.build(options(source), source.duration, source.fps);
+    const [group, ...rows] = buildPreset(rig, options(source), source.duration, source.fps);
     for (const l of rows) {
       l.parent = root.id;
       l.start += root.start;
@@ -137,8 +137,8 @@ const CueEditor = (() => {
         replaced.set(old, old.cueRow === i ? old : { ...old, cueRow: i });
         return;
       }
-      if (frozen(old)) throw Error('Unlock “' + old.name + '” before changing this cue.');
-      if (!matches(old, original[i])) conflicts.push(old.name || 'Row ' + (i + 1));
+      if (frozen(old)) throw Error(tr('Unlock “{0}” before changing this cue.', old.name));
+      if (!matches(old, original[i])) conflicts.push(old.name || tr('Row {0}', i + 1));
       if (fresh) replaced.set(old, { ...old, ...fresh, id: old.id });
       else replaced.set(old, null);
     });
@@ -169,16 +169,24 @@ const CueEditor = (() => {
     const dialog = modal(
       'Edit caption cues',
       '<div class="rigLayout"><div class="sampleBox">' +
-        '<canvas id="sample" width="864" height="486" aria-label="Cue preview"></canvas>' +
-        '<input type="range" id="cueSeek" aria-label="Seconds into clip" min="0" step="any" max="' +
+        '<canvas id="sample" width="864" height="486" aria-label="' +
+        esc(tr('Cue preview')) +
+        '"></canvas>' +
+        '<input type="range" id="cueSeek" aria-label="' +
+        esc(tr('Seconds into clip')) +
+        '" min="0" step="any" max="' +
         duration +
         '">' +
         '<div id="rigStatus" role="status"></div><p>' +
-        esc(rig.description) +
+        esc(tr(rig.description)) +
         '</p>' +
-        '<p id="cueConflict" hidden></p><label class="check" hidden><input id="cueConfirm" type="checkbox">Replace these manual edits</label>' +
+        '<p id="cueConflict" hidden></p><label class="check" hidden><input id="cueConfirm" type="checkbox">' +
+        esc(tr('Replace these manual edits')) +
+        '</label>' +
         '</div><div class="settingsBox">' +
-        '<label>Captions<textarea name="cues" required rows="9" maxlength="4096" spellcheck="false"></textarea></label>' +
+        '<label>' +
+        esc(tr('Captions')) +
+        '<textarea name="cues" required rows="9" maxlength="4096" spellcheck="false"></textarea></label>' +
         Object.entries(rig.fields)
           .filter(([k]) => k !== 'cues')
           .map(([k, f]) => rigField(k, { ...f, value: v[k] }))
@@ -213,7 +221,7 @@ const CueEditor = (() => {
       ctx.fillRect(0, 0, 1920, 1080);
       DK.draw(ctx, DK.frameTree(doc, tree, t), doc, t);
       status.textContent =
-        count + (count === 1 ? ' cue' : ' cues') + ' · ' + round(+seek.value) + ' / ' + round(duration) + ' s';
+        tr(count === 1 ? '{0} cue' : '{0} cues', count) + ' · ' + round(+seek.value) + ' / ' + round(duration) + ' s';
     }
     function refreshDraft() {
       apply.disabled = true;
@@ -221,23 +229,26 @@ const CueEditor = (() => {
         const values = {};
         for (const [key, f] of Object.entries(rig.fields)) {
           const field = form.elements[key];
-          if (!field.validity.valid) throw Error('Check ' + f.label + '.');
+          if (!field.validity.valid) throw Error(tr('Check {0}.', tr(f.label)));
           values[key] = f.type ? field.value : +field.value;
         }
         draft = update(state, values);
         const conflicts = draft.conflicts;
         warning.hidden = confirm.parentElement.hidden = !conflicts.length;
-        warning.textContent =
-          'This change will replace manual edits to ' +
-          conflicts.slice(0, 3).join(', ') +
-          (conflicts.length > 3 ? ' and ' + (conflicts.length - 3) + ' more.' : '.');
+        warning.textContent = tr(
+          conflicts.length > 3
+            ? 'This change will replace manual edits to {0} and {1} more.'
+            : 'This change will replace manual edits to {0}.',
+          conflicts.slice(0, 3).join(', '),
+          conflicts.length - 3
+        );
         draw();
         apply.disabled = conflicts.length > 0 && !confirm.checked;
         return true;
       } catch (err) {
         draft = null;
         warning.hidden = confirm.parentElement.hidden = true;
-        status.textContent = err.message;
+        status.textContent = tr(err.message);
         return false;
       }
     }

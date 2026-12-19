@@ -44,6 +44,18 @@ function wrapMotion(layers, start) {
   refresh(true);
 }
 const rigValues = (rig) => Object.fromEntries(Object.entries(rig.fields).map(([k, f]) => [k, f.value]));
+// Keep preset identifiers, field data and headless diagnostics independent of the UI language.
+function buildPreset(rig, ...args) {
+  try {
+    return rig.build(...args);
+  } catch (err) {
+    const line = /^Line (\d+) needs /.exec(err.message);
+    const cue = /^Cue line (\d+) · (.*)$/.exec(err.message);
+    if (line) throw Error(tr(err.message.replace(line[1], '{0}'), line[1]));
+    if (cue) throw Error(tr('Cue line {0} · {1}', cue[1], tr(cue[2])));
+    throw err;
+  }
+}
 function rigPreview(canvas, rig, layers, duration, source = [], full = false) {
   const c = canvas.getContext('2d'),
     root = layers[0];
@@ -93,7 +105,7 @@ function rigPreview(canvas, rig, layers, duration, source = [], full = false) {
   };
 }
 function rigField(k, f) {
-  const start = '<label class="field"><span>' + esc(f.label) + '</span>';
+  const start = '<label class="field"><span>' + esc(tr(f.label)) + '</span>';
   if (f.type === 'textarea')
     return (
       start + '<textarea name="' + k + '" required rows="4" maxlength="4096">' + esc(f.value) + '</textarea></label>'
@@ -107,7 +119,7 @@ function rigField(k, f) {
       Object.entries(f.options)
         .map(
           ([v, name]) =>
-            '<option value="' + esc(v) + '" ' + (v === f.value ? 'selected' : '') + '>' + esc(name) + '</option>'
+            '<option value="' + esc(v) + '" ' + (v === f.value ? 'selected' : '') + '>' + esc(tr(name)) + '</option>'
         )
         .join('') +
       '</select></label>'
@@ -152,25 +164,36 @@ function addRig(rig) {
   const duration = (data) => (+data.duration === round(defaultDuration) ? defaultDuration : +data.duration);
   const content =
     '<div class="rigLayout"><div class="sampleBox"><canvas id="sample" width="864" height="486"></canvas>' +
-    '<div class="rigTransport"><button type="button" id="rigPlay" title="Play or pause the sample">Pause</button><input id="rigScrub" aria-label="Preview position" type="range" min="0" max="1" step="any" value="0"><output id="rigTime"></output></div>' +
+    '<div class="rigTransport"><button type="button" id="rigPlay" title="' +
+    esc(tr('Play or pause the sample')) +
+    '">' +
+    esc(tr('Pause')) +
+    '</button><input id="rigScrub" aria-label="' +
+    esc(tr('Preview position')) +
+    '" type="range" min="0" max="1" step="any" value="0"><output id="rigTime"></output></div>' +
     (!rig.modifier && S.doc.layers.length
       ? '<label class="check"><input type="checkbox" name="overlayPreview" ' +
         (nextAction === 'overlay' || rig.name === 'Caption cues' ? 'checked' : '') +
-        '> Preview over current scene</label>'
+        '> ' +
+        esc(tr('Preview over current scene')) +
+        '</label>'
       : '') +
     '<div id="rigStatus"></div><p>' +
-    esc(rig.description) +
+    esc(tr(rig.description)) +
     '</p>' +
     (rig.modifier
-      ? '<p>Wrap ' +
-        (editable().length
-          ? esc(
-              editable()
-                .map((l) => l.name)
-                .join(', ')
-            )
-          : 'your selection') +
-        ' in an animated group. The original keys are preserved.</p>'
+      ? '<p>' +
+        esc(
+          tr(
+            'Wrap {0} in an animated group. The original keys are preserved.',
+            editable().length
+              ? editable()
+                  .map((l) => l.name)
+                  .join(', ')
+              : tr('your selection')
+          )
+        ) +
+        '</p>'
       : '') +
     (rig.modifier
       ? ''
@@ -185,9 +208,11 @@ function addRig(rig) {
           },
         })) +
     (terminal
-      ? '<label class="check"><input type="checkbox" name="sync" checked> Sync console clock with timeline</label>'
+      ? '<label class="check"><input type="checkbox" name="sync" checked> ' +
+        esc(tr('Sync console clock with timeline')) +
+        '</label>'
       : '') +
-    (rigMemory.has(rig) ? '<button type="button" id="reuse">Use last settings</button>' : '') +
+    (rigMemory.has(rig) ? '<button type="button" id="reuse">' + esc(tr('Use last settings')) + '</button>' : '') +
     '</div><div class="settingsBox">' +
     field('at', 'Start (s)', round(start), 'number', 'step="any" min="0" max="' + round(S.doc.duration - 0.1) + '"') +
     field(
@@ -199,7 +224,9 @@ function addRig(rig) {
     ) +
     (rig.modifier
       ? ''
-      : '<details><summary>Placement and scale</summary>' +
+      : '<details><summary>' +
+        esc(tr('Placement and scale')) +
+        '</summary>' +
         field('placeX', 'Center X', 960, 'number', 'step="any"') +
         field('placeY', 'Center Y', 540, 'number', 'step="any"') +
         field('placeScale', 'Scale (%)', 100, 'number', 'step="any" min="0.1" max="10000"') +
@@ -212,7 +239,7 @@ function addRig(rig) {
     const options = {};
     for (const [k, f] of Object.entries(rig.fields)) options[k] = f.type ? data[k] : +data[k];
     const source = rig.usesSelection ? DK.freezeSelection(S.doc, selected(), atTime(data)) : [];
-    const layers = rig.build(options, duration(data), S.doc.fps, source);
+    const layers = buildPreset(rig, options, duration(data), S.doc.fps, source);
     if (!rig.modifier) {
       const root = layers[0];
       shiftProp(root, 'x', +data.placeX - 960);
@@ -288,13 +315,13 @@ function addRig(rig) {
   }
   play.onclick = () => {
     playing = !playing;
-    play.textContent = playing ? 'Pause' : 'Play';
+    play.textContent = tr(playing ? 'Pause' : 'Play');
     last = null;
   };
   scrub.oninput = (e) => {
     e.stopPropagation();
     playing = false;
-    play.textContent = 'Play';
+    play.textContent = tr('Play');
     phase = +scrub.value;
     show();
   };
@@ -323,11 +350,14 @@ function addRig(rig) {
           );
       last = null;
       show();
-      $('#rigStatus').textContent =
-        layers.length + ' new layers · ' + layers.reduce((n, l) => n + Timeline.entries(l).length, 0) + ' keys';
+      $('#rigStatus').textContent = tr(
+        '{0} new layers · {1} keys',
+        layers.length,
+        layers.reduce((n, l) => n + Timeline.entries(l).length, 0)
+      );
     } catch (err) {
       draw = null;
-      $('#rigStatus').textContent = err.message;
+      $('#rigStatus').textContent = tr(err.message);
     }
   };
   const reuse = form.querySelector('#reuse');
@@ -347,21 +377,37 @@ function tab(tab) {
   for (const a of ['layers', 'library']) $('[data-act="' + a + '"]').classList.toggle('active', tab === a);
   $('#layerPanel').hidden = tab !== 'layers';
   $('#library').hidden = tab === 'layers';
-  if (tab === 'layers' || $('#library').childElementCount) return;
+  const el = $('#library');
+  if (tab === 'layers' || (el.childElementCount && el.lang === document.documentElement.lang)) return;
+  const query = $('#findRig')?.value || '',
+    chosen = $('#category')?.value || 'All',
+    scroll = el.scrollTop;
+  el.lang = document.documentElement.lang;
   const all = DK.rigs,
     category = (r) => r.category || 'Motion rigs';
   const groups = ['All', ...new Set(all.map(category))];
-  const el = $('#library');
   el.innerHTML =
     '<div class="shelf"><button data-act="artwork">' +
     icon('artwork') +
-    ' Import artwork</button>' +
-    '<input type="search" id="findRig" placeholder="Search ' +
-    all.length +
-    ' presets…" aria-label="Search motion library">' +
-    '<select id="category" aria-label="Preset category">' +
-    groups.map((name) => '<option>' + esc(name) + '</option>').join('') +
+    ' ' +
+    esc(tr('Import artwork')) +
+    '</button>' +
+    '<input type="search" id="findRig" placeholder="' +
+    esc(tr('Search {0} presets…', all.length)) +
+    '" aria-label="' +
+    esc(tr('Search motion library')) +
+    '">' +
+    '<select id="category" aria-label="' +
+    esc(tr('Preset category')) +
+    '">' +
+    groups.map((name) => '<option value="' + esc(name) + '">' + esc(tr(name)) + '</option>').join('') +
     '</select></div><div id="cards"></div>';
+  $('#findRig').value = query;
+  $('#category').value = chosen;
+  const searchIndex = all.map((r) => {
+    const fields = [category(r), r.name, r.description];
+    return [...fields, ...fields.map((key) => tr.zh(key))].join(' ').toLowerCase();
+  });
   function populate() {
     const filter = $('#findRig').value.toLowerCase().trim(),
       which = $('#category').value;
@@ -370,13 +416,11 @@ function tab(tab) {
         .slice(1)
         .map((name) => {
           if (which !== 'All' && name !== which) return '';
-          const items = all.filter(
-            (r) => category(r) === name && (name + ' ' + r.name + ' ' + r.description).toLowerCase().includes(filter)
-          );
+          const items = all.filter((r, i) => category(r) === name && searchIndex[i].includes(filter));
           return !items.length
             ? ''
             : '<h3>' +
-                esc(name) +
+                esc(tr(name)) +
                 '<div class="spacer"></div><small>' +
                 items.length +
                 '</small></h3><div class="cards">' +
@@ -386,15 +430,15 @@ function tab(tab) {
                       '<button data-rig="' +
                       all.indexOf(r) +
                       '" title="' +
-                      esc(r.description) +
+                      esc(tr(r.description)) +
                       '"><canvas width="260" height="176"></canvas><span>' +
-                      esc(r.name) +
+                      esc(tr(r.name)) +
                       '</span></button>'
                   )
                   .join('') +
                 '</div>';
         })
-        .join('') || '<p>No matching presets</p>';
+        .join('') || '<p>' + esc(tr('No matching presets')) + '</p>';
     for (const c of $$('#cards canvas')) {
       const r = all[+c.parentElement.dataset.rig];
       const draw = rigPreview(c, r, r.build(rigValues(r), 4, S.doc.fps, []), 4);
@@ -424,6 +468,7 @@ function tab(tab) {
     if (b) addRig(all[+b.dataset.rig]);
   };
   populate();
+  el.scrollTop = scroll;
 }
 document.addEventListener('dragover', (e) => {
   if (e.dataTransfer.types.includes('Files')) e.preventDefault();

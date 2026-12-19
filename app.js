@@ -51,9 +51,16 @@ function restore(state) {
   refresh();
   autosave();
 }
+let statusKey = '',
+  statusCheck = false;
+function updateStatus(key = statusKey, check = statusCheck) {
+  statusKey = key;
+  statusCheck = check;
+  $('#status').innerHTML = (check ? icon('check', 13) + ' ' : '') + esc(tr(key));
+}
 function autosave() {
   clearTimeout(saveTimer);
-  $('#status').textContent = 'Saving…';
+  updateStatus('Saving…', false);
   saveTimer = setTimeout(persist, 350);
 }
 function persist() {
@@ -61,15 +68,16 @@ function persist() {
   saveTimer = null;
   try {
     localStorage.setItem(storageKey, JSON.stringify({ doc: S.doc, time: S.time, sel: S.sel }));
-    $('#status').innerHTML = icon('check', 13) + ' Saved locally';
+    updateStatus('Saved locally', true);
   } catch {
-    $('#status').textContent = 'Use Save to keep edits';
+    updateStatus('Use Save to keep edits', false);
   }
 }
 window.addEventListener('pagehide', () => {
   if (saveTimer) persist();
 });
 function refreshFrame() {
+  Palette.refresh();
   Stage.render();
   Timeline.frame();
   Inspector.frame();
@@ -79,10 +87,11 @@ function refresh(reveal = false) {
   S.keys = S.keys.filter(({ l, p, k }) => L(l.id) === l && l.keys[p]?.includes(k));
   $('#name').textContent = S.doc.name;
   const mode = current()?.look?.mode || S.doc.look?.mode;
-  $('#look').textContent = mode ? DK.looks[mode] : 'Render style';
+  $('#look').textContent = tr(mode ? DK.looks[mode] : 'Render style');
   $('#look').classList.toggle('active', !!mode);
   $('[data-act="undo"]').disabled = !historyStack.length;
   $('[data-act="redo"]').disabled = !future.length;
+  Palette.refresh();
   drawLayers(reveal);
   Inspector.render();
   Timeline.render(reveal);
@@ -146,10 +155,10 @@ function added(list) {
 }
 function addLayer(type, options = {}) {
   const name = type === 'line' ? 'Line' : types[type];
-  const props = { x: 960, y: 540, end: S.doc.duration, color: '#a990ff', w: 210, h: 210 };
-  if (type === 'text') Object.assign(props, { w: 540, h: 88, text: 'New caption', color: '#ffffff' });
+  const props = { x: 960, y: 540, end: S.doc.duration, color: Palette.color(type), w: 210, h: 210 };
+  if (type === 'text') Object.assign(props, { w: 540, h: 88, text: 'New caption' });
   if (type === 'line') Object.assign(props, { w: 300, h: 6 });
-  if (type === 'glow') Object.assign(props, { w: 400, h: 400, color: '#5eecff' });
+  if (type === 'glow') Object.assign(props, { w: 400, h: 400 });
   if (type === 'group' || type === 'clip') Object.assign(props, { w: 600, h: 400 });
   edit(() => added([DK.layer(type === 'line' ? 'rect' : type, name, { ...props, ...options })]));
   if (type === 'text') $('#caption')?.select();
@@ -194,12 +203,16 @@ function drawLayers(reveal) {
         '</span>' +
         '<button class="visibility ' +
         (l.hidden ? 'fixed' : '') +
-        '" data-do="eye" title="Visibility">' +
+        '" data-do="eye" title="' +
+        tr('Visibility') +
+        '">' +
         icon(l.hidden ? 'hidden' : 'eye', 14) +
         '</button>' +
         '<button class="locking ' +
         (l.locked ? 'fixed' : '') +
-        '" data-do="lock" title="Lock">' +
+        '" data-do="lock" title="' +
+        tr('Lock') +
+        '">' +
         icon(l.locked ? 'lock' : 'unlock', 13) +
         '</button></div>'
     );
@@ -209,7 +222,7 @@ function drawLayers(reveal) {
   el.innerHTML =
     rows.join('') ||
     '<div class="empty">' +
-      (filter ? 'No matching layers' : 'Draw on the stage or<br>choose a rig from the Library.') +
+      tr(filter ? 'No matching layers' : 'Draw on the stage or choose a rig from the Library.') +
       '</div>';
   const target = el.querySelector('.sel');
   if (reveal && target)
@@ -422,7 +435,11 @@ function arrayDialog() {
     return toast('Choose siblings under the same parent to repeat');
   modal(
     'Repeat selection',
-    '<p>Set the offset for each new copy. Rotation moves copies along a circle around the first layer’s local origin plus the pivot offset.</p>' +
+    '<p>' +
+      tr(
+        'Set the offset for each new copy. Rotation moves copies along a circle around the first layer’s local origin plus the pivot offset.'
+      ) +
+      '</p>' +
       field('count', 'Copies', 5, 'number', 'min="1" max="200"') +
       [
         ['x', 'X step', 60],
@@ -522,8 +539,8 @@ function project(doc, example = false, recovery = null) {
   controls.fit();
   tab('layers');
   refresh(true);
-  if (example) $('#status').textContent = 'Example';
-  else if (recovery) $('#status').innerHTML = icon('check', 13) + ' Restored';
+  if (example) updateStatus('Example', false);
+  else if (recovery) updateStatus('Restored', true);
   else autosave();
 }
 function replaceProject(doc, example = false) {
@@ -535,13 +552,13 @@ function replaceProject(doc, example = false) {
   }
   modal(
     'Switch project?',
-    '<p>The current local draft will be replaced. Save a file first to keep a separate copy.</p>',
+    '<p>' + tr('The current local draft will be replaced. Save a file first to keep a separate copy.') + '</p>',
     () => {
       project(doc, example);
       persist();
     },
     'Continue',
-    '<button type="button" data-act="save">' + icon('save') + ' Save current</button>'
+    '<button type="button" data-act="save">' + icon('save') + ' ' + tr('Save current') + '</button>'
   );
 }
 $('#load').onchange = async (e) => {
@@ -551,7 +568,7 @@ $('#load').onchange = async (e) => {
   try {
     replaceProject(DK.readProject(await file.text()));
   } catch (err) {
-    toast('Open failed · ' + err.message);
+    toast(tr('Open failed · {0}', tr(err.message)));
   }
 };
 function exportCode() {
@@ -571,10 +588,22 @@ function exportCode() {
   const dialog = modal(
     'Export C#',
     field('className', 'Class name', title) +
-      '<label class="field"><span>Target</span><select name="target"><option value="native">Standalone DisplayKit 15.0</option><option value="kit">ReinforcementsSystem 15.0</option></select></label>' +
-      '<label class="network"><input type="checkbox" name="editable"> Include editable project in .cs</label>' +
-      '<label class="network"><input type="checkbox" name="optimize" checked> Reduce network updates</label><p>Motion can hold for up to three frames. Text and cuts keep their timing. Uncheck for every original frame.</p><p id="measure"></p>' +
-      '<div id="summary"></div><textarea id="source" aria-label="Generated C# source" readonly spellcheck="false"></textarea>' +
+      '<label class="field"><span>' +
+      tr('Target') +
+      '</span><select name="target"><option value="native">' +
+      tr('Standalone DisplayKit 15.0') +
+      '</option><option value="kit">ReinforcementsSystem 15.0</option></select></label>' +
+      '<label class="network"><input type="checkbox" name="editable"> ' +
+      tr('Include editable project in .cs') +
+      '</label>' +
+      '<label class="network"><input type="checkbox" name="optimize" checked> ' +
+      tr('Reduce network updates') +
+      '</label><p>' +
+      tr('Motion can hold for up to three frames. Text and cuts keep their timing. Uncheck for every original frame.') +
+      '</p><p id="measure"></p>' +
+      '<div id="summary"></div><textarea id="source" aria-label="' +
+      tr('Generated C# source') +
+      '" readonly spellcheck="false"></textarea>' +
       '<p id="hint"></p>',
     (a) => {
       if (!source) return false;
@@ -582,7 +611,7 @@ function exportCode() {
       toast('C# exported');
     },
     'Download .cs',
-    '<button type="button" data-act="copyCS">' + icon('duplicate') + ' Copy code</button>'
+    '<button type="button" data-act="copyCS">' + icon('duplicate') + ' ' + tr('Copy code') + '</button>'
   );
   const form = dialog.querySelector('form');
   const submit = form.querySelector('[type=submit]'),
@@ -597,32 +626,37 @@ function exportCode() {
     const standalone = form.elements.target.value === 'native';
     const optimized = form.elements.optimize.checked;
     $('#hint').textContent =
-      error ||
-      (standalone ? 'Requires Northwood.SCPSL, Unity and Mirror. ' : 'Place in DisplayKitUi on release/15.0. ') +
-        'Create for one viewer, call SpawnTo next frame, wait for Ready, then Render(elapsedSeconds). Call Destroy on completion or interruption. Your host plays any audio separately.';
+      tr(error) ||
+      (standalone
+        ? tr('Requires Northwood.SCPSL, Unity and Mirror. ')
+        : tr('Place in DisplayKitUi on release/15.0. ')) +
+        tr(
+          'Create for one viewer, call SpawnTo next frame, wait for Ready, then Render(elapsedSeconds). Call Destroy on completion or interruption. Your host plays any audio separately.'
+        );
     $('#measure').textContent = stats
-      ? 'Estimated animation property writes per viewer · ' +
+      ? tr('Estimated animation property writes per viewer · ') +
         stats.before.toLocaleString() +
         (optimized
           ? ' → ' +
             stats.after.toLocaleString() +
-            (stats.savedPercent > 0 ? ' (' + stats.savedPercent + '% saved)' : '')
-          : ' · exact playback') +
-        (stats.sampled ? ' · sampled' : '') +
-        '. Excludes initial construction and packet overhead.'
+            (stats.savedPercent > 0 ? tr(' ({0}% saved)', stats.savedPercent) : '')
+          : tr(' · exact playback')) +
+        (stats.sampled ? tr(' · sampled') : '') +
+        tr('. Excludes initial construction and packet overhead.')
       : '';
     $('#source').value = source;
     $('#source').scrollTop = 0;
     $('#summary').textContent = code
-      ? DK.elementCount(scene).toLocaleString() +
-        ' source elements per viewer  ·  ' +
-        d.duration +
-        's at ' +
-        d.fps +
-        ' fps  ·  ' +
-        Math.ceil(new Blob([source]).size / 1024) +
-        ' KB' +
-        (form.elements.editable.checked ? ' · Open restores the embedded project. Later C# edits are excluded.' : '')
+      ? tr(
+          '{0} source elements per viewer  ·  {1}s at {2} fps  ·  {3} KB',
+          DK.elementCount(scene).toLocaleString(),
+          d.duration,
+          d.fps,
+          Math.ceil(new Blob([source]).size / 1024)
+        ) +
+        (form.elements.editable.checked
+          ? tr(' · Open restores the embedded project. Later C# edits are excluded.')
+          : '')
       : '';
     submit.disabled = copy.disabled = !source;
   }
@@ -653,12 +687,12 @@ function exportCode() {
     source = '';
     submit.disabled = copy.disabled = true;
     $('#source').value = $('#hint').textContent = $('#measure').textContent = '';
-    $('#summary').textContent = 'Preparing DisplayKit layers…';
+    $('#summary').textContent = tr('Preparing DisplayKit layers…');
     timer = setTimeout(() => run(id), id === 1 ? 10 : 200);
   }
   if (location.protocol !== 'file:' && typeof Worker !== 'undefined') {
     try {
-      worker = new Worker('export-worker.js?v=20261219-2');
+      worker = new Worker('export-worker.js?v=20261219-3');
       worker.onmessage = (e) => finish(e.data);
       worker.onerror = () => {
         worker?.terminate();
@@ -695,12 +729,40 @@ function exportCode() {
 function help() {
   modal(
     'Design a sequence',
-    '<p>Draw a shape on the stage or choose a motion rig from the Library. Shift-click to select several layers. Drag the selection, handles or rotation knob. Hold Ctrl to pick inside a selected group.</p>' +
-      '<p>Press I for the first pose, scrub to a new time, then move the shape. Animated values create keys automatically. Turn on Auto key to animate a fresh property in one move.</p>' +
-      '<p>Expand a timeline row to edit one channel. Drag diamonds to retime, Shift-click for multiple keys. The curve controls how a key leads into the next. Drag a layer onto a group or mask to nest it.</p>' +
-      '<p>Press Shift C to edit the selected layers or the full project as JSON. Apply changes to return to the stage. Save a .dk.json to continue in Node, or include the editable project in a C# export and reopen that snapshot with Ctrl O.</p>' +
-      '<p>Use Caption cues in the Library to paste timed text and rectangles together. Choose Next clip to continue at the new end time, or Overlay to stack presets at the same time.</p>' +
-      '<p>Use Render style below the stage for character art and color effects on a layer, group or the whole scene. For scripting, download the <a href="https://github.com/sl-plugins-cement/displaykit-designer" target="_blank" rel="noopener">project source</a> and run <code>node studio.cjs --help</code>.</p>' +
+    '<p>' +
+      tr(
+        'Draw a shape on the stage or choose a motion rig from the Library. Shift-click to select several layers. Drag the selection, handles or rotation knob. Hold Ctrl to pick inside a selected group.'
+      ) +
+      '</p>' +
+      '<p>' +
+      tr(
+        'Press I for the first pose, scrub to a new time, then move the shape. Animated values create keys automatically. Turn on Auto key to animate a fresh property in one move.'
+      ) +
+      '</p>' +
+      '<p>' +
+      tr(
+        'Expand a timeline row to edit one channel. Drag diamonds to retime, Shift-click for multiple keys. The curve controls how a key leads into the next. Drag a layer onto a group or mask to nest it.'
+      ) +
+      '</p>' +
+      '<p>' +
+      tr(
+        'Press Shift C to edit the selected layers or the full project as JSON. Apply changes to return to the stage. Save a .dk.json to continue in Node, or include the editable project in a C# export and reopen that snapshot with Ctrl O.'
+      ) +
+      '</p>' +
+      '<p>' +
+      tr(
+        'Use Caption cues in the Library to paste timed text and rectangles together. Choose Next clip to continue at the new end time, or Overlay to stack presets at the same time.'
+      ) +
+      '</p>' +
+      '<p>' +
+      tr(
+        'Use Render style below the stage for character art and color effects on a layer, group or the whole scene. For scripting, download the '
+      ) +
+      '<a href="https://github.com/sl-plugins-cement/displaykit-designer" target="_blank" rel="noopener">' +
+      tr('project source') +
+      '</a>' +
+      tr(' and run ') +
+      '<code>node studio.cjs --help</code>.</p>' +
       [
         ['Select / pan', 'V / H'],
         ['Rectangle / ellipse / line', 'R / O / L'],
@@ -718,9 +780,13 @@ function help() {
         ['Zoom / fit', 'Wheel / 0'],
         ['New / open / save / export', 'Ctrl N / O / S / E'],
       ]
-        .map(([label, key]) => '<div class="shortcut">' + label + '<kbd>' + key + '</kbd></div>')
+        .map(([label, key]) => '<div class="shortcut">' + tr(label) + '<kbd>' + key + '</kbd></div>')
         .join('') +
-      '<p>Drafts are saved on this device. Save a project file for sharing. Audio stays local and needs to be reattached. Browser type and glow previews can differ from the game.</p>' +
+      '<p>' +
+      tr(
+        'Drafts are saved on this device. Save a project file for sharing. Audio stays local and needs to be reattached. Browser type and glow previews can differ from the game.'
+      ) +
+      '</p>' +
       (S.doc.credit ? '<p>' + esc(S.doc.credit) + '</p>' : ''),
     null,
     'Done'
@@ -869,6 +935,7 @@ for (const id of ['L', 'R', 'T'])
       if (id === 'L') Timeline.render();
     });
   };
+setupLanguage();
 if (innerWidth < 850) document.body.classList.add('hideR');
 if (innerWidth < 620) document.body.classList.add('hideL');
 try {

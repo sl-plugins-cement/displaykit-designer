@@ -207,6 +207,7 @@ const Stage = (() => {
     else S.tool = id;
     for (const b of $$('#tools button')) b.classList.toggle('active', b.dataset.act === S.tool || !!S[b.dataset.act]);
     canvas.style.cursor = S.tool === 'select' ? 'default' : S.tool === 'hand' ? 'grab' : 'crosshair';
+    if (S.doc) Palette.refresh();
     render();
   }
   for (const k in tools) controls[k] = () => tool(k);

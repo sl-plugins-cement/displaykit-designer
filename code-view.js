@@ -1,7 +1,8 @@
 // The source and preview share a private draft until Apply creates one history entry.
 (() => {
   'use strict';
-  const layout = `
+  const label = (text) => esc(tr(text));
+  const layout = () => `
     <style>
       dialog:has(#codeView) {width:min(1160px,96vw);max-height:94dvh}
       dialog:has(#codeView) footer {margin-top:6px;flex-wrap:wrap}
@@ -45,36 +46,36 @@
     </style>
     <div id="codeView">
       <div class="codeTools">
-        <select id="codeScope" aria-label="Edit scope"></select>
-        <button type="button" id="codeFormat">Format</button>
-        <button type="button" id="codeCopy">Copy JSON</button>
+        <select id="codeScope" aria-label="${label('Edit scope')}"></select>
+        <button type="button" id="codeFormat">${label('Format')}</button>
+        <button type="button" id="codeCopy">${label('Copy JSON')}</button>
         <div class="spacer"></div>
         <label class="codeSearch">
-          <input id="codeFind" type="search" aria-label="Find in JSON" placeholder="Find in JSON   Ctrl F" spellcheck="false">
+          <input id="codeFind" type="search" aria-label="${label('Find in JSON')}" placeholder="${label('Find in JSON')}   Ctrl F" spellcheck="false">
           <small id="codeCount" aria-live="polite"></small>
         </label>
-        <button type="button" id="codeBack" aria-label="Previous match" title="Previous match · Shift Enter"></button>
-        <button type="button" id="codeNext" aria-label="Next match" title="Next match · Enter"></button>
+        <button type="button" id="codeBack" aria-label="${label('Previous match')}" title="${label('Previous match')} · Shift Enter"></button>
+        <button type="button" id="codeNext" aria-label="${label('Next match')}" title="${label('Next match')} · Enter"></button>
       </div>
       <div class="codeGrid">
         <div class="codeBox">
           <pre id="codeLines" aria-hidden="true"></pre>
-          <textarea id="jsonCode" aria-label="Editable JSON" aria-describedby="codeStatus" wrap="off"
+          <textarea id="jsonCode" aria-label="${label('Editable JSON')}" aria-describedby="codeStatus" wrap="off"
             autocapitalize="off" autocomplete="off" spellcheck="false" autocorrect="off"></textarea>
         </div>
         <div class="codeAside">
-          <div class="codeRow"><strong>Preview</strong><output id="codeTime"></output></div>
-          <canvas width="768" height="432" aria-label="Preview of the last valid edit"></canvas>
-          <input type="range" id="codeSeek" min="0" step="any" aria-label="Preview time in seconds">
-          <p>Scrub here to check motion without moving the playhead.</p>
+          <div class="codeRow"><strong>${label('Preview')}</strong><output id="codeTime"></output></div>
+          <canvas width="768" height="432" aria-label="${label('Preview of the last valid edit')}"></canvas>
+          <input type="range" id="codeSeek" min="0" step="any" aria-label="${label('Preview time in seconds')}">
+          <p>${label('Scrub here to check motion without moving the playhead.')}</p>
           <div class="codeInfo"><strong id="codeSummary"></strong><p id="codeHelp"></p></div>
-          <p>Times are in seconds. Keyframes use <b>t</b> for time, <b>v</b> for value and <b>e</b> for easing.</p>
-          <p>Apply with <kbd>Ctrl Enter</kbd> or cancel with <kbd>Esc</kbd>. Use <kbd>F3</kbd> for the next match.</p>
+          <p>${tr('Times are in seconds. Keyframes use {0} for time, {1} for value and {2} for easing.', '<b>t</b>', '<b>v</b>', '<b>e</b>')}</p>
+          <p>${tr('Apply with {0} or cancel with {1}. Use {2} for the next match.', '<kbd>Ctrl Enter</kbd>', '<kbd>Esc</kbd>', '<kbd>F3</kbd>')}</p>
         </div>
       </div>
       <div class="codeStatus">
         <span id="codeStatus" role="status" aria-live="polite"></span>
-        <button type="button" id="codeJump" hidden>Show error</button>
+        <button type="button" id="codeJump" hidden>${label('Show error')}</button>
         <output class="codePos"></output>
       </div>
     </div>`;
@@ -115,14 +116,14 @@
       at = S.time;
     const dialog = modal(
       'Code view',
-      layout,
+      layout(),
       () => {
         const candidate = check(true);
         if (!candidate) return false;
         commitDraft(candidate);
       },
       'Apply changes',
-      '<button type="button" id="codeReset">Reset all edits</button>'
+      '<button type="button" id="codeReset">' + label('Reset all edits') + '</button>'
     );
     const form = dialog.querySelector('form');
     const el = (q) => form.querySelector(q);
@@ -140,9 +141,9 @@
     el('.codeSearch').insertAdjacentHTML('afterbegin', icon('search', 15));
     if (ids.length)
       picker.add(
-        new Option('Selection · ' + (ids.length === 1 ? current().name : ids.length + ' layers'), 'selection')
+        new Option(tr('Selection · {0}', ids.length === 1 ? current().name : tr('{0} layers', ids.length)), 'selection')
       );
-    picker.add(new Option('Project · all layers', 'project'));
+    picker.add(new Option(tr('Project · all layers'), 'project'));
     picker.value = scope;
 
     let text = '',
@@ -163,7 +164,7 @@
     }
     function location(offset) {
       const row = rowAt(offset);
-      return 'Ln ' + number(row + 1) + '   Col ' + number(offset - starts[row] + 1);
+      return tr('Ln {0}   Col {1}', number(row + 1), number(offset - starts[row] + 1));
     }
     function cursor() {
       const offset = editor.selectionDirection === 'backward' ? editor.selectionStart : editor.selectionEnd;
@@ -219,7 +220,7 @@
       at = DK.clamp(at, 0, preview.duration);
       seek.max = preview.duration;
       seek.value = at;
-      el('#codeTime').textContent = at.toFixed(3) + ' s';
+      el('#codeTime').textContent = tr('{0} s', at.toFixed(3));
       ctx.setTransform(canvas.width / 1920, 0, 0, canvas.height / 1080, 0, 0);
       ctx.fillStyle = preview.background;
       ctx.fillRect(0, 0, 1920, 1080);
@@ -270,18 +271,22 @@
         editor.setAttribute('aria-invalid', 'false');
         status.className = '';
         status.textContent =
-          'Valid JSON · ' +
-          number(starts.length) +
-          ' lines' +
-          (initial.audioPath !== next.audioPath && Timeline.audio() ? ' · Applying will detach the current audio' : '');
-        el('#codeSummary').textContent =
-          number(next.layers.length) + ' layers · ' + next.duration + ' s · ' + next.fps + ' fps';
+          tr('Valid JSON · {0} lines', number(starts.length)) +
+          (initial.audioPath !== next.audioPath && Timeline.audio()
+            ? ' · ' + tr('Applying will detach the current audio')
+            : '');
+        el('#codeSummary').textContent = tr(
+          '{0} layers · {1} s · {2} fps',
+          number(next.layers.length),
+          next.duration,
+          next.fps
+        );
         return next;
       } catch (err) {
         position = DK.clamp(errorAt(err), 0, text.length);
         status.className = 'bad';
         const msg = err.message.replace(/\s+at position \d+.*$/, '');
-        status.textContent = location(position) + ' · ' + msg;
+        status.textContent = location(position) + ' · ' + tr(msg);
         jump.hidden = false;
         editor.setAttribute('aria-invalid', 'true');
         if (show) reveal(position);
@@ -293,10 +298,11 @@
       const layers = ids.map((id) => map.get(id));
       if (ids.length) picker.options[0].disabled = layers.some((l) => !l);
       const data = scope === 'project' ? draft : layers.length === 1 ? layers[0] : layers;
-      el('#codeHelp').textContent =
+      el('#codeHelp').textContent = tr(
         scope === 'project'
           ? 'Edit layers, timing, markers and project settings together. Apply makes one undoable change.'
-          : 'Only the selected layers appear here. Keep their IDs. Use Project to add, remove or reorder layers.';
+          : 'Only the selected layers appear here. Keep their IDs. Use Project to add, remove or reorder layers.'
+      );
       editor.value = JSON.stringify(data, null, 2);
       editor.setSelectionRange(0, 0);
       editor.scrollTop = editor.scrollLeft = 0;
@@ -310,7 +316,7 @@
       search();
       clearTimeout(timer);
       status.className = 'checking';
-      status.textContent = 'Checking…';
+      status.textContent = tr('Checking…');
       jump.hidden = true;
       timer = setTimeout(() => check(), 210);
     };
