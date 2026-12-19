@@ -485,14 +485,35 @@ nav {
 .muted {
   opacity: 0.5;
 }
+#rootDrop,
+.movingLayers footer > :not(#rootDrop) {
+  display: none;
+}
+.movingLayers #rootDrop {
+  display: grid;
+  width: 100%;
+  height: calc(100% - 4px);
+  place-items: center;
+  border: 1px dashed var(--accent);
+  border-radius: 5px;
+  color: var(--light);
+  font-size: 12px;
+}
+.movingLayers #rootDrop.nest,
+.layer.nest {
+  color: white;
+  border-color: var(--light);
+  background: #493b77;
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.layer.moving {
+  opacity: 0.52;
+}
 .layer.above {
-  border-top: 2px solid var(--accent);
+  box-shadow: inset 0 2px var(--accent);
 }
 .layer.below {
-  border-bottom: 2px solid var(--accent);
-}
-.layer.nest {
-  background: #735fad;
+  box-shadow: inset 0 -2px var(--accent);
 }
 .empty {
   padding: 30px 12px;

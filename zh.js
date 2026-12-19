@@ -193,6 +193,9 @@ registerZh({
   Duplicate: '创建副本',
   Copy: '复制',
   Paste: '粘贴',
+  'Bring to front': '置于顶层',
+  'Send to back': '置于底层',
+  'Move to top level': '移至最外层',
   'Bring forward': '上移一层',
   'Send backward': '下移一层',
   Delete: '删除',
@@ -250,12 +253,12 @@ registerZh({
   'Grid / snap / onion skin': '网格 / 吸附 / 洋葱皮',
   'Zoom / fit': '缩放 / 适应窗口',
   'New / open / save / export': '新建 / 打开 / 保存 / 导出',
-  'Draw a shape on the stage or choose a motion rig from the Library. Shift-click to select several layers. Drag the selection, handles or rotation knob. Hold Ctrl to pick inside a selected group.':
-    '在画布上绘制形状，或从素材库选择动画预设。按住 Shift 点击可多选图层。拖动选区、控制点或旋转手柄来调整图层。按住 Ctrl 可选中组内图层。',
+  'Draw a shape on the stage or choose a motion rig from the Library. Shift-click to select a range in Layers, or Ctrl/Cmd-click individual rows. Drag the selection, handles or rotation arrow. Hold Ctrl to pick inside a selected group.':
+    '在画布上绘制形状，或从素材库选择动画预设。在图层面板中按住 Shift 点击可连续选择，按住 Ctrl 或 Cmd 点击可逐个多选。拖动选区、控制点或旋转箭头来调整图层。按住 Ctrl 可选中组内图层。',
   'Press I for the first pose, scrub to a new time, then move the shape. Animated values create keys automatically. Turn on Auto key to animate a fresh property in one move.':
     '按 I 记录起始姿态，将播放头移到新位置，再移动形状。已有动画的属性会自动记录新关键帧。打开自动关键帧后，第一次修改属性也能记录。',
-  'Expand a timeline row to edit one channel. Drag diamonds to retime, Shift-click for multiple keys. The curve controls how a key leads into the next. Drag a layer onto a group or mask to nest it.':
-    '展开时间线中的图层可编辑单个通道。拖动菱形调整时间，按住 Shift 点击可多选。曲线控制相邻关键帧之间的过渡。把图层拖到组或蒙版上即可嵌套。',
+  'Expand a timeline row to edit one channel. Drag diamonds to retime, Shift-click for multiple keys. The curve controls how a key leads into the next. Drag selected rows onto a group or mask to nest them, or drop onto Move to top level to take them out. Right-click to change stacking order.':
+    '展开时间线中的图层可编辑单个通道。拖动菱形调整时间，按住 Shift 点击可多选。曲线控制相邻关键帧之间的过渡。将选中的图层拖到组或蒙版上即可嵌套，拖到“移至最外层”可将图层移出组。右键点击可调整叠放顺序。',
   'Press Shift C to edit the selected layers or the full project as JSON. Apply changes to return to the stage. Save a .dk.json to continue in Node, or include the editable project in a C# export and reopen that snapshot with Ctrl O.':
     '按 Shift C 可用 JSON 编辑选中的图层或整个项目。点击应用返回画布。保存 .dk.json 后可在 Node 中继续编辑，也可以在导出 C# 时内嵌可编辑项目，按 Ctrl O 打开快照。',
   'Use Caption cues in the Library to paste timed text and rectangles together. Choose Next clip to continue at the new end time, or Overlay to stack presets at the same time.':

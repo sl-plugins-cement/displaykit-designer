@@ -247,7 +247,7 @@ list.onclick = (e) => {
       edit(() => (l.locked = !l.locked));
       break;
     default:
-      select(toggle(l.id, e.shiftKey || e.ctrlKey || e.metaKey), false);
+      selectRow(l.id, e);
   }
 };
 list.oncontextmenu = (e) => {
@@ -256,76 +256,143 @@ list.oncontextmenu = (e) => {
   if (row && !S.sel.includes(row.dataset.id)) select([row.dataset.id], false);
   layerMenu(e);
 };
+// Shift selects the visible rows from a fixed anchor, even after narrowing or reversing the range.
+let rangeAnchor;
+function selectRow(id, e, timeline = false) {
+  const extend = e.ctrlKey || e.metaKey;
+  if (!e.shiftKey) {
+    select(toggle(id, extend), timeline);
+    rangeAnchor = current()?.id;
+    return;
+  }
+  const anchor = S.sel.includes(rangeAnchor) ? rangeAnchor : current()?.id;
+  const visible = timeline
+    ? $$('#tracks [data-track]:not(.sub)').map((row) => row.dataset.track)
+    : $$('#layers [data-id]').map((row) => row.dataset.id);
+  select(LayerOrder.range(visible, anchor, id, extend ? S.sel : []), timeline);
+  rangeAnchor = S.sel.includes(anchor) ? anchor : id;
+}
+
+const panel = $('#layerPanel');
+const rootDrop = $('#rootDrop');
+let moving = null;
 list.ondragstart = (e) => {
   const row = e.target.closest('[data-id]');
-  if (!row) return;
-  S.moving = row.dataset.id;
-  e.dataTransfer.setData('text/plain', S.moving);
+  const id = row?.dataset.id;
+  if (!id || frozen(L(id))) return e.preventDefault();
+  stop();
+  moving = LayerOrder.movable(S.tree, S.sel.includes(id) ? S.sel : [id]);
+  e.dataTransfer.setData('text/plain', id);
   e.dataTransfer.effectAllowed = 'move';
+  const ids = new Set(moving.map((l) => l.id));
+  for (const r of list.children) r.classList.toggle('moving', ids.has(r.dataset.id));
+  rootDrop.textContent = tr('Move to top level') + ' · ' + moving.length;
+  panel.classList.add('movingLayers');
 };
 function dropState(e) {
   const row = e.target.closest('[data-id]');
-  if (!row) return {};
-  const target = L(row.dataset.id),
-    r = row.getBoundingClientRect(),
-    u = (e.clientY - r.top) / r.height;
-  return { row, target, action: group(target) && u > 0.22 && u < 0.78 ? 'nest' : u < 0.5 ? 'above' : 'below' };
+  if (!row) {
+    if (e.target === list || e.target === rootDrop) return { row: rootDrop, action: 'nest' };
+    return null;
+  }
+  const target = L(row.dataset.id);
+  const r = row.getBoundingClientRect();
+  const u = (e.clientY - r.top) / r.height;
+  if (group(target) && u >= 0.2 && u <= 0.8) return { row, parent: target, action: 'nest' };
+  return { row, parent: L(target.parent), sibling: target, action: u < 0.5 ? 'above' : 'below' };
+}
+function clearDrop() {
+  panel.querySelector('.above,.below,.nest')?.classList.remove('above', 'below', 'nest');
 }
 function clearDrag() {
-  for (const row of $$('.above,.below,.nest')) row.classList.remove('above', 'below', 'nest');
+  moving = null;
+  clearDrop();
+  panel.classList.remove('movingLayers');
+  for (const item of list.querySelectorAll('.moving')) item.classList.remove('moving');
 }
-list.ondragover = (e) => {
-  if (!S.moving) return;
-  e.preventDefault();
-  clearDrag();
-  const { row, action } = dropState(e);
-  row?.classList.add(action);
-};
-list.ondragend = () => {
-  S.moving = null;
-  clearDrag();
-};
-list.ondrop = (e) => {
-  e.preventDefault();
-  clearDrag();
-  const l = L(S.moving);
-  S.moving = null;
-  const { target, action } = dropState(e);
-  if (!l || target === l) return;
-  reparent(l, action === 'nest' ? target : L(target?.parent), action === 'nest' ? null : target, action);
-};
-// Keep the center in place at the current frame. Other frames inherit the new parent's motion.
-function reparent(l, parent, sibling, action) {
-  if (frozen(l) || (parent && (frozen(parent) || parent === l || S.tree.ancestors(parent).includes(l)))) {
-    toast('Choose an unlocked parent outside this layer');
+panel.ondragover = (e) => {
+  if (!moving) return;
+  const drop = dropState(e);
+  clearDrop();
+  if (!drop || !LayerOrder.canDrop(S.tree, moving, drop.parent, drop.sibling)) {
+    e.dataTransfer.dropEffect = 'none';
     return;
   }
-  edit(() => {
-    if (l.parent !== (parent?.id ?? null)) {
-      const root = parent ? Stage.world(parent) : new DOMMatrix();
-      const pos = Stage.local(root, Stage.pt(Stage.world(l)));
-      if (!Number.isFinite(pos.x + pos.y)) {
-        toast('Cannot parent to a zero-scale layer');
-        return;
-      }
-      for (const p of ['x', 'y']) shiftProp(l, p, pos[p] - value(l, p, S.time));
-      l.parent = parent?.id ?? null;
-      if (parent) S.collapsed.delete(parent.id);
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  drop.row.classList.add(drop.action);
+};
+panel.ondragleave = (e) => {
+  if (!panel.contains(e.relatedTarget)) clearDrop();
+};
+list.ondragend = clearDrag;
+panel.ondrop = (e) => {
+  if (!moving) return;
+  e.preventDefault();
+  const items = moving;
+  const drop = dropState(e);
+  clearDrag();
+  if (drop) reparent(items, drop.parent, drop.sibling, drop.action);
+};
+
+// Convert the playhead pose into the destination's local coordinates. Offset the tracks together
+// so their timing survives, and let the new parent drive motion on subsequent frames.
+function reparent(items, parent, sibling, action) {
+  if (!LayerOrder.canDrop(S.tree, items, parent, sibling)) {
+    toast('Choose an unlocked parent outside this layer');
+    Inspector.render();
+    return;
+  }
+  const next = parent?.id ?? null;
+  const inverse = parent ? Stage.world(parent).inverse() : new DOMMatrix();
+  const poses = [];
+  for (const l of items) {
+    if (l.parent === next) continue;
+    const basis = inverse.multiply(Stage.parentMatrix(l));
+    const pos = basis.transformPoint({ x: value(l, 'x', S.time), y: value(l, 'y', S.time) });
+    if (!Number.isFinite(pos.x + pos.y)) {
+      toast('Cannot parent to a zero-scale layer');
+      Inspector.render();
+      return;
     }
-    const a = S.doc.layers;
-    a.splice(a.indexOf(l), 1);
-    if (sibling) a.splice(a.indexOf(sibling) + (action === 'above' ? 1 : 0), 0, l);
-    else a.push(l);
-    S.sel = [l.id];
+    // A rotated, non-uniform scale can create shear. Preserve the local X axis and signed area
+    // in that case, since DisplayKit only supports rotation and two scale axes.
+    const angle = value(l, 'rotation', S.time);
+    const axes = basis.rotate(angle);
+    const sx = Math.hypot(axes.a, axes.b);
+    const sy = sx ? (axes.a * axes.d - axes.b * axes.c) / sx : Math.hypot(axes.c, axes.d);
+    const delta = sx ? (Math.atan2(axes.b, axes.a) * 180) / Math.PI - angle : 0;
+    poses.push({ l, pos, sx, sy, rotation: delta - Math.round(delta / 360) * 360 });
+  }
+  edit(() => {
+    for (const { l, pos, sx, sy, rotation } of poses) {
+      for (const p of ['x', 'y']) shiftProp(l, p, pos[p] - value(l, p, S.time));
+      if (Math.abs(rotation) > 1e-9) shiftProp(l, 'rotation', rotation);
+      for (const [p, factor] of [
+        ['sx', sx],
+        ['sy', sy],
+      ]) {
+        if (Math.abs(factor - 1) < 1e-9) continue;
+        l[p] *= factor;
+        for (const k of l.keys[p] || []) k.v *= factor;
+      }
+      l.parent = next;
+    }
+    S.doc.layers = LayerOrder.insert(S.doc.layers, items, sibling, action === 'above');
+    if (parent) {
+      S.collapsed.delete(parent.id);
+      for (const group of [parent, ...S.tree.ancestors(parent)]) S.expanded.add(group.id);
+    }
+    S.sel = items.map((l) => l.id);
     S.keys = [];
+    S.showBox = true;
   });
 }
-function reorder(dir) {
-  const l = current();
-  if (!l || frozen(l)) return;
-  const a = S.tree.children(l.parent),
-    b = a[a.indexOf(l) + dir];
-  if (b) reparent(l, L(l.parent), b, dir === 1 ? 'above' : 'below');
+function reorder(forward, all = false) {
+  const items = LayerOrder.movable(S.tree, S.sel);
+  if (!items.length) return;
+  edit(() => LayerOrder.arrange(S.doc.layers, items, forward, all));
+  list.querySelector('.sel')?.scrollIntoView({ block: 'nearest' });
 }
 function makeGroup(type = 'group') {
   const items = editable();
@@ -490,8 +557,12 @@ function layerMenu(e) {
       ['Duplicate', controls.duplicate, 'Ctrl D', 'duplicate'],
       ['Copy', () => copy(), 'Ctrl C'],
       ['Paste', paste, 'Ctrl V'],
-      ['Bring forward', controls.up, ']'],
-      ['Send backward', controls.down, '['],
+      null,
+      ['Bring to front', controls.front, 'Shift ]', 'front'],
+      ['Bring forward', controls.up, ']', 'up'],
+      ['Send backward', controls.down, '[', 'down'],
+      ['Send to back', controls.back, 'Shift [', 'back'],
+      ...(selected().some((l) => l.parent) ? [['Move to top level', controls.toRoot, '', 'outdent']] : []),
       null,
       ['Delete', controls.delete, 'Del', 'delete'],
     ]
@@ -731,7 +802,7 @@ function help() {
     'Design a sequence',
     '<p>' +
       tr(
-        'Draw a shape on the stage or choose a motion rig from the Library. Shift-click to select several layers. Drag the selection, handles or rotation knob. Hold Ctrl to pick inside a selected group.'
+        'Draw a shape on the stage or choose a motion rig from the Library. Shift-click to select a range in Layers, or Ctrl/Cmd-click individual rows. Drag the selection, handles or rotation arrow. Hold Ctrl to pick inside a selected group.'
       ) +
       '</p>' +
       '<p>' +
@@ -741,7 +812,7 @@ function help() {
       '</p>' +
       '<p>' +
       tr(
-        'Expand a timeline row to edit one channel. Drag diamonds to retime, Shift-click for multiple keys. The curve controls how a key leads into the next. Drag a layer onto a group or mask to nest it.'
+        'Expand a timeline row to edit one channel. Drag diamonds to retime, Shift-click for multiple keys. The curve controls how a key leads into the next. Drag selected rows onto a group or mask to nest them, or drop onto Move to top level to take them out. Right-click to change stacking order.'
       ) +
       '</p>' +
       '<p>' +
@@ -812,8 +883,11 @@ Object.assign(controls, {
     if (copy(true)) paste();
   },
   delete: remove,
-  up: () => reorder(1),
-  down: () => reorder(-1),
+  up: () => reorder(true),
+  down: () => reorder(false),
+  front: () => reorder(true, true),
+  back: () => reorder(false, true),
+  toRoot: () => reparent(LayerOrder.movable(S.tree, S.sel), null),
   more: (b) => layerMenu({ currentTarget: b }),
   add: (b) =>
     menu(
@@ -886,7 +960,20 @@ document.addEventListener('keydown', (e) => {
         a: () => select(S.tree.children().map((l) => l.id)),
       }[k]
     : e.shiftKey
-      ? { c: 'codeView', b: 'beat', i: 'artwork', g: 'grid', s: 'snap', o: 'onion', m: 'marker', '?': 'help' }[k]
+      ? {
+          '{': 'back',
+          '}': 'front',
+          '[': 'back',
+          ']': 'front',
+          c: 'codeView',
+          b: 'beat',
+          i: 'artwork',
+          g: 'grid',
+          s: 'snap',
+          o: 'onion',
+          m: 'marker',
+          '?': 'help',
+        }[k]
       : {
           v: 'select',
           h: 'hand',

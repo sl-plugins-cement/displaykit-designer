@@ -376,7 +376,7 @@ const Inspector = (() => {
       return;
     }
     if (el.id === 'parent') {
-      reparent(l, L(el.value));
+      reparent(LayerOrder.movable(S.tree, S.sel), L(el.value));
       return;
     }
     if (el.id === 'rename') {

@@ -428,7 +428,7 @@ const Timeline = (() => {
       return;
     }
     if (e.target.closest('.laneTitle')) {
-      if (l) select(toggle(l.id, e.shiftKey));
+      if (l) selectRow(l.id, e, true);
       return;
     }
     e.preventDefault();
@@ -537,7 +537,7 @@ const Timeline = (() => {
             commit();
           } else {
             S.time = snapTime(clickT);
-            select(toggle(l.id, e.shiftKey));
+            selectRow(l.id, e, true);
           }
         }
       );
