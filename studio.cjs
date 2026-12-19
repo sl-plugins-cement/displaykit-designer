@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const { spawn } = require('node:child_process');
 const { once } = require('node:events');
 const { pipeline } = require('node:stream/promises');
+const { parseArgs } = require('node:util');
 for (const moduleName of [
   'model',
   'example',
@@ -18,6 +19,7 @@ for (const moduleName of [
   'print',
   'draft',
   'looks',
+  'playback',
   'export',
 ])
   require('./' + moduleName + '.js');
@@ -206,7 +208,7 @@ const help = `DisplayKit Designer · Node 20+
   node studio.cjs png file.dk.json out.png [second] [width]
   node studio.cjs sheet file.dk.json out.png [count] [columns]    timed contact sheet
   node studio.cjs video file.dk.json out.mp4 [width] [fps]    silent, requires ffmpeg
-  node studio.cjs cs file.dk.json out.cs [ClassName] [--kit] [--exact] [--editable]
+  node studio.cjs cs file.dk.json out.cs [ClassName] [--layer | --kit | --plugin [--trigger join|spawn|round]] [--exact] [--editable]
   node studio.cjs extract editable.cs file.dk.json  recover the embedded project
   node studio.cjs bake file.dk.json out.dk.json     flatten render styles into layers
   node studio.cjs looks                         list available render styles
@@ -236,13 +238,46 @@ Add look:{mode:'ascii',columns:120,rate:8,ink:'#ffdb87',ramp:'.:+AX',shading:'ed
 to a layer or s.doc. See looks for character sets and algorithms. Order the ramp
 from sparse to dense. Blueprint accepts stroke (0.25–16) and sheet (full, grid or plain).
 Use s.save(path) or open(path) then create(open(path)) to continue editing.
-The editor opens .dk.json directly. C# defaults to optimized standalone DisplayKit 15.0.
-Use --kit for ReinforcementsSystem and --exact to disable motion thresholds.
+The editor opens .dk.json directly. C# defaults to one-call playback for LabAPI on
+SCP:SL 15.0. Call SequenceLayer.Play(player) to start, SequenceLayer.Stop(player) to
+cancel, and SequenceLayer.StopAll() in your plugin's Disable() method.
+Use --plugin for a complete LabAPI plugin. It plays on join by default. Use --trigger
+spawn for each spawn or --trigger round for all players at round start.
+Use --layer to drive a DisplayKit layer manually, or --kit for ReinforcementsSystem.
+Use --exact to disable motion thresholds and --editable to include an editable snapshot.
+All modes export visuals only. The host must play any audio referenced by AudioPath.
 Use renderer(doc,width).frame(seconds) for a canvas, sheet(doc,count,columns) for PNG bytes.
 Append --delivery to png, sheet or video for optimized forward playback.\nFor PNG, video or character filters, install @napi-rs/canvas next to studio.cjs
 (npm install --no-save @napi-rs/canvas). All other commands use only Node.`;
+function exportSource(args) {
+  const { values, positionals } = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      layer: { type: 'boolean' },
+      kit: { type: 'boolean' },
+      plugin: { type: 'boolean' },
+      trigger: { type: 'string', multiple: true },
+      exact: { type: 'boolean' },
+      editable: { type: 'boolean' },
+    },
+  });
+  if (positionals.length < 2 || positionals.length > 3)
+    throw Error('Usage: node studio.cjs cs file.dk.json out.cs [ClassName] [options]');
+  if ([values.layer, values.kit, values.plugin].filter(Boolean).length > 1)
+    throw Error('Choose only one of --layer, --kit or --plugin.');
+  if (values.trigger && !values.plugin) throw Error('--trigger requires --plugin.');
+  if (values.trigger?.length > 1) throw Error('Supply only one --trigger.');
+  const trigger = values.trigger?.[0] ?? 'join';
+  if (!['join', 'spawn', 'round'].includes(trigger)) throw Error('Use --trigger join, spawn or round.');
+  const mode = values.plugin ? 'plugin' : values.layer || values.kit ? 'layer' : 'playback';
+  const [file, out, name = 'SequenceLayer'] = positionals;
+  const raw = open(file);
+  const code = DK.exportCS(DK.bake(raw), name, !values.kit, !values.exact, { mode, trigger });
+  fs.writeFileSync(out, values.editable ? DK.embedProject(code, raw) : code);
+}
 async function cli(args) {
-  const [cmd, file, out, arg, extra, ...flags] = args.filter((x) => x !== '--delivery');
+  const [cmd, file, out, arg, extra] = args.filter((x) => x !== '--delivery');
   if (!cmd || cmd === '--help' || cmd === 'help') return console.log(help);
   if (cmd === 'list' && file === '--json') return console.log(JSON.stringify(DK.rigs, null, 2));
   if (cmd === 'list')
@@ -253,6 +288,7 @@ async function cli(args) {
     );
   if (cmd === 'looks')
     return console.log(JSON.stringify({ modes: DK.looks, shading: DK.shading, alphabets: DK.alphabets }, null, 2));
+  if (cmd === 'cs') return exportSource(args.slice(1));
   const raw = open(file);
   if (cmd === 'extract') return save(raw, out);
   const doc =
@@ -270,13 +306,6 @@ async function cli(args) {
   if (cmd === 'video') return video(doc, out, arg ? +arg : undefined, extra ? +extra : undefined);
   const scene = DK.bake(doc);
   if (cmd === 'bake') return save(scene, out);
-  const opts = [arg, extra, ...flags].filter(Boolean);
-  const standalone = !opts.includes('--kit');
-  if (cmd === 'cs') {
-    const name = opts.find((x) => !x.startsWith('--')) || 'SequenceLayer';
-    const code = DK.exportCS(scene, name, standalone, !opts.includes('--exact'));
-    return fs.writeFileSync(out, opts.includes('--editable') ? DK.embedProject(code, raw) : code);
-  }
   if (cmd !== 'inspect') throw Error('Unknown command. See studio.cjs --help');
   console.log(
     JSON.stringify(
