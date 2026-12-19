@@ -195,6 +195,39 @@ header {
   padding: 0 15px 0 10px;
   gap: 3px;
 }
+#language {
+  height: 27px;
+  padding: 2px;
+  gap: 1px;
+  border: 1px solid #3d404f;
+  margin: 0 4px;
+  background: #16171e;
+}
+#language b {
+  padding: 0 6px;
+  font:
+    600 11px/21px 'Segoe UI',
+    'Microsoft YaHei',
+    sans-serif;
+  border-radius: 3px;
+  color: #b6b7c8;
+}
+#language:hover b {
+  color: white;
+}
+html[lang='en'] #language b:first-child,
+html[lang='zh-CN'] #language b:last-child {
+  background: #403752;
+  color: #e1d5ff;
+}
+@media (max-width: 600px) {
+  #language {
+    margin: 0;
+  }
+  #language b {
+    padding: 0 3px;
+  }
+}
 .brand {
   letter-spacing: -0.35px;
   color: #fafaff;

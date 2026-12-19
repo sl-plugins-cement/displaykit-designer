@@ -4,12 +4,18 @@ controls.look = () => {
   const layer = editable().length === 1 ? editable()[0] : null;
   const choice = (name, label, value, options) => rigField(name, { label, value, options, type: 'select' });
   const scopes = { scene: 'Entire scene' };
-  if (layer) scopes.layer = 'Selection · ' + layer.name;
+  if (layer) scopes.layer = tr('Selection · {0}', layer.name);
   const scope = layer && (layer.look || !S.doc.look) ? 'layer' : 'scene';
   const modes = { original: 'Original', ...DK.looks };
   const d = modal(
     'Render style',
-    '<div class="rigLayout"><div class="sampleBox"><canvas id="lookFrame" width="896" height="504"></canvas><p id="lookNote"></p><p>Choose Original to remove a style. Group layers to filter them together. The scene background is for preview only.</p></div><div class="settingsBox">' +
+    '<div class="rigLayout"><div class="sampleBox"><canvas id="lookFrame" width="896" height="504"></canvas><p id="lookNote"></p><p>' +
+      esc(
+        tr(
+          'Choose Original to remove a style. Group layers to filter them together. The scene background is for preview only.'
+        )
+      ) +
+      '</p></div><div class="settingsBox">' +
       choice('scope', 'Apply to', scope, scopes) +
       choice('mode', 'Style', 'original', modes) +
       '<div id="adjust">' +
@@ -29,7 +35,11 @@ controls.look = () => {
         fine: 'Fine tones',
         custom: 'Custom',
       }) +
-      '<label class="field"><span>Allowed characters</span><input name="ramp" maxlength="96" autocomplete="off" spellcheck="false" placeholder="Automatic"></label></div>' +
+      '<label class="field"><span>' +
+      esc(tr('Allowed characters')) +
+      '</span><input name="ramp" maxlength="96" autocomplete="off" spellcheck="false" placeholder="' +
+      esc(tr('Automatic')) +
+      '"></label></div>' +
       '</div></div>',
     () => {
       const look = read();
@@ -75,7 +85,7 @@ controls.look = () => {
       fields[id].closest('label').hidden = !visible;
       fields[id].disabled = !visible;
     }
-    fields.columns.closest('label').querySelector('span').textContent = print ? 'Detail' : 'Columns';
+    fields.columns.closest('label').querySelector('span').textContent = tr(print ? 'Detail' : 'Columns');
     const msg = $('#lookNote');
     const submit = form.querySelector('[type=submit]');
     submit.disabled = true;
@@ -89,16 +99,18 @@ controls.look = () => {
       ctx.fillStyle = doc.background;
       ctx.fillRect(0, 0, 1920, 1080);
       DK.draw(ctx, DK.frameTree(doc, DK.tree(doc), S.time), doc, S.time);
-      msg.textContent = print
-        ? 'Native marks follow the shape as it moves. Detail controls the number of marks.'
-        : outline
-          ? 'Shape edges follow the animation. Larger groups and scenes include a drawing surface.'
-          : chars
-            ? 'Enter characters from light to dense, or use Variable density to scatter only the listed symbols. Empty cells stay blank. Fewer columns and samples reduce text traffic.'
-            : 'Colors are mapped on shapes, text and their keyframes.';
+      msg.textContent = tr(
+        print
+          ? 'Native marks follow the shape as it moves. Detail controls the number of marks.'
+          : outline
+            ? 'Shape edges follow the animation. Larger groups and scenes include a drawing surface.'
+            : chars
+              ? 'Enter characters from light to dense, or use Variable density to scatter only the listed symbols. Empty cells stay blank. Fewer columns and samples reduce text traffic.'
+              : 'Colors are mapped on shapes, text and their keyframes.'
+      );
       submit.disabled = false;
     } catch (err) {
-      msg.textContent = err.message;
+      msg.textContent = tr(err.message);
     }
   }
   function reset() {

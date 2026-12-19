@@ -82,9 +82,9 @@ const button = (id, title, shape = id, cls = '') =>
   '" data-act="' +
   id +
   '" title="' +
-  esc(title) +
+  esc(tr(title)) +
   '" aria-label="' +
-  esc(title) +
+  esc(tr(title)) +
   '">' +
   icon(shape) +
   '</button>';
@@ -147,7 +147,7 @@ function drag(e, move, end = () => {}) {
 function toast(message) {
   const box = $('#toast');
   ($('dialog').open ? $('dialog') : document.body).append(box);
-  box.textContent = message;
+  box.textContent = tr(message);
   box.hidden = false;
   clearTimeout(toast.timer);
   toast.timer = setTimeout(() => (box.hidden = true), 3400);
@@ -162,7 +162,7 @@ function menu(anchor, items) {
           i +
           '">' +
           (row[3] ? icon(row[3]) : '') +
-          esc(row[0]) +
+          esc(tr(row[0])) +
           '<kbd>' +
           esc(row[2] || '') +
           '</kbd></button>'
@@ -185,16 +185,16 @@ function modal(title, content, submit, ok = 'Apply', extra = '') {
   const d = $('dialog');
   $('#modal').innerHTML =
     '<form><h2>' +
-    esc(title) +
+    esc(tr(title)) +
     button('cancel', 'Close', 'close') +
     '</h2>' +
     content +
     '<footer>' +
     extra +
     '<div class="spacer"></div>' +
-    (submit ? '<button type="button" data-act="cancel">Cancel</button>' : '') +
+    (submit ? '<button type="button" data-act="cancel">' + tr('Cancel') + '</button>' : '') +
     '<button type="submit" class="primary">' +
-    esc(ok) +
+    esc(tr(ok)) +
     '</button></footer></form>';
   for (const b of $$('#modal button[data-act]')) b.type = 'button';
   d.onclose = () => {
@@ -215,7 +215,7 @@ controls.cancel = () => $('dialog').close();
 function field(name, label, v, type = 'text', attrs = '') {
   return (
     '<label class="field"><span>' +
-    esc(label) +
+    esc(tr(label)) +
     '</span><input required name="' +
     name +
     '" type="' +

@@ -691,19 +691,20 @@
     '@media(max-width:720px){#art{grid-template-columns:1fr;gap:15px}#art .controls{max-height:none}#art .preview{max-width:440px;margin:auto;width:100%}}',
   ].join('\n');
   document.head.appendChild(styles);
+  const caption = (text, ...values) => esc(tr(text, ...values));
   const choice = (name, label, options) =>
     '<label class="field"><span>' +
-    label +
+    caption(label) +
     '</span><select name="' +
     name +
     '">' +
     Object.entries(options)
-      .map(([key, text]) => '<option value="' + key + '">' + text + '</option>')
+      .map(([key, text]) => '<option value="' + key + '">' + caption(text) + '</option>')
       .join('') +
     '</select></label>';
   const slider = (name, label, value, min, max) =>
     '<label class="field"><span>' +
-    label +
+    caption(label) +
     '</span><input type="range" name="' +
     name +
     '" min="' +
@@ -717,23 +718,41 @@
     [
       '<div id="art"><div class="preview">',
       '<input hidden type="file" id="artFile" accept=".svg,.png,.jpg,.jpeg,.gif,.webp,.avif,.bmp">',
-      '<div class="line"><button type="button" id="artBrowse">' + icon('open') + ' Browse</button>',
-      '<small class="filename" id="artName">Drop a file or paste an image</small>',
-      '<button type="button" id="artLight" title="Toggle light preview background" aria-label="Toggle light preview background">' +
+      '<div class="line"><button type="button" id="artBrowse">' + icon('open') + ' ' + caption('Browse') + '</button>',
+      '<small class="filename" id="artName">' + caption('Drop a file or paste an image') + '</small>',
+      '<button type="button" id="artLight" title="' +
+        caption('Toggle light preview background') +
+        '" aria-label="' +
+        caption('Toggle light preview background') +
+        '">' +
         icon('glow') +
         '</button>',
-      '<button type="button" id="artSource">Original</button><button type="button" class="active" id="artResult">Result</button></div>',
+      '<button type="button" id="artSource">' +
+        caption('Original') +
+        '</button><button type="button" class="active" id="artResult">' +
+        caption('Result') +
+        '</button></div>',
       '<div class="drop"><canvas id="artCanvas" width="1080" height="810"></canvas>',
       '<button type="button" id="artPick">' +
         icon('artwork', 38) +
-        '<b>Choose an image</b><small>SVG, PNG, JPEG, WebP, GIF, BMP or AVIF</small></button></div>',
-      '<div class="line" id="artPlayback"><button type="button" id="artReplay" title="Play reveal">' +
+        '<b>' +
+        caption('Choose an image') +
+        '</b><small>' +
+        caption('SVG, PNG, JPEG, WebP, GIF, BMP or AVIF') +
+        '</small></button></div>',
+      '<div class="line" id="artPlayback"><button type="button" id="artReplay" title="' +
+        caption('Play reveal') +
+        '">' +
         icon('play') +
         '</button>',
-      '<input type="range" id="artSeek" aria-label="Reveal preview" min="0" max="1000" value="1000"><small id="artClock"></small></div>',
-      '<div id="artTotals" class="line"></div><p id="artMessage" role="status">Files are processed on this device.</p></div>',
+      '<input type="range" id="artSeek" aria-label="' +
+        caption('Reveal preview') +
+        '" min="0" max="1000" value="1000"><small id="artClock"></small></div>',
+      '<div id="artTotals" class="line"></div><p id="artMessage" role="status">' +
+        caption('Files are processed on this device.') +
+        '</p></div>',
       '<div class="controls scroll">',
-      choice('style', 'Convert to', { logo: 'Layered logo', ...kinds }),
+      choice('style', 'Convert to', { logo: 'Layered logo', ...kinds, rings: 'Ring pattern' }),
       field('size', 'Long side (px)', 780, 'number', 'min="48" max="3840" step="any"'),
       slider('detail', 'Resolution', 144, 8, 256),
       choice('limit', 'Element limit', {
@@ -747,7 +766,13 @@
       '<div id="artLogo" class="rule">',
       slider('colors', 'Max colors', 6, 1, 12),
       choice('edges', 'Mask edges', { soft: 'Keep alpha', hard: 'Solid' }),
-      '<div class="line"><small>Color</small><div class="spacer"></div><small>Detail %</small><small>Strips</small></div><div id="artChannels"></div>',
+      '<div class="line"><small>' +
+        caption('Color') +
+        '</small><div class="spacer"></div><small>' +
+        caption('Detail %') +
+        '</small><small>' +
+        caption('Strips') +
+        '</small></div><div id="artChannels"></div>',
       '</div>',
       '<div id="artInk" class="rule">',
       choice('palette', 'Palette', { source: 'Source', mono: 'Single ink', duo: 'Duotone', gray: 'Grayscale' }),
@@ -793,7 +818,7 @@
         insertAsset(result.layers, clamp(snapTime(start + result.span), start, S.doc.duration));
       },
       'Insert artwork',
-      '<small>At ' + esc(Timeline.fmt(start)) + '</small>'
+      '<small>' + caption('At {0}', Timeline.fmt(start)) + '</small>'
     );
     const panel = $('#art'),
       form = panel.closest('form'),
@@ -810,7 +835,7 @@
     input('limit').value = 'normal';
 
     function report(message, warning = false) {
-      msg.textContent = message;
+      msg.textContent = tr(message);
       msg.classList.toggle('warning', warning);
     }
     function reset() {
@@ -843,7 +868,7 @@
           ? { children: (id) => (id === l.id ? [result.tree.layers.get(single)] : result.tree.children(id)) }
           : result.tree;
         DK.draw(c, tree, S.doc, start + time);
-        $('#artClock').textContent = time.toFixed(2) + ' s';
+        $('#artClock').textContent = tr('{0} s', time.toFixed(2));
       }
     }
     function chooseSource(show) {
@@ -859,35 +884,23 @@
       colors = asset ? palette(asset.source, +input('colors').value) : [];
       channels.innerHTML = colors
         .map((layer, i) => {
-          const name = 'Color ' + (i + 1);
+          const name = tr('Color {0}', i + 1);
+          const include = caption('Include {0}', name);
+          const preview = caption('Preview only {0}', name);
           return (
             '<div class="channel" data-id="' +
             i +
             '">' +
-            '<input type="checkbox" checked aria-label="Include ' +
-            name +
-            '" title="Include ' +
-            name +
-            '">' +
-            '<input type="color" value="' +
-            layer.ink +
-            '" aria-label="' +
-            name +
-            '" title="Recolor ' +
-            layer.ink +
-            '">' +
-            '<button type="button" title="Preview only ' +
-            name +
-            '" aria-label="Preview only ' +
-            name +
-            '">' +
+            `<input type="checkbox" checked aria-label="${include}" title="${include}">` +
+            `<input type="color" value="${layer.ink}" aria-label="${esc(name)}" title="${caption('Recolor {0}', layer.ink)}">` +
+            `<button type="button" title="${preview}" aria-label="${preview}">` +
             icon('eye', 14) +
             '</button>' +
             '<input type="range" min="10" max="100" value="' +
             layer.quality +
             '" aria-label="' +
-            name +
-            ' detail">' +
+            caption('{0} detail', name) +
+            '">' +
             '<output></output><small></small></div>'
           );
         })
@@ -941,7 +954,7 @@
         result = arrange(pieces, values, colors, asset, start);
         seek.value = 1000;
         $('#artPlayback').hidden = !result.span;
-        for (const text of [result.layers.length + ' layers', cost + ' elements', 'Grid ' + detail]) {
+        for (const text of [tr('{0} layers', result.layers.length), tr('{0} elements', cost), tr('Grid {0}', detail)]) {
           const badge = document.createElement('span');
           badge.className = 'badge';
           badge.textContent = text;
@@ -952,7 +965,10 @@
         if (asset.simplified) notes.push('Some SVG features were skipped. Use a PNG to keep them.');
         if (values.style === 'outline' && values.mask === 'alpha')
           notes.push('Use a brightness cutoff for outlines on an opaque background.');
-        report(notes.join(' ') || 'Edit each shape or animate the whole group after import.', asset.simplified);
+        report(
+          notes.map((note) => tr(note)).join(' ') || 'Edit each shape or animate the whole group after import.',
+          asset.simplified
+        );
         chooseSource(false);
         submit.disabled = false;
       } catch (error) {

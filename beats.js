@@ -88,16 +88,24 @@ const Beats = (() => {
     const d = modal(
       'Beat tools',
       '<p>' +
-        (detected
-          ? 'Audio estimate · ' + detected.bpm + ' BPM. Adjust the grid by ear or tap along.'
-          : 'Set a tempo or attach audio to estimate the beat grid locally.') +
+        esc(
+          detected
+            ? tr('Audio estimate · {0} BPM. Adjust the grid by ear or tap along.', detected.bpm)
+            : tr('Set a tempo or attach audio to estimate the beat grid locally.')
+        ) +
         '</p>' +
-        '<div class="pair"><button type="button" id="tap">Tap tempo</button><button type="button" id="detect" ' +
+        '<div class="pair"><button type="button" id="tap">' +
+        esc(tr('Tap tempo')) +
+        '</button><button type="button" id="detect" ' +
         (detected ? '' : 'disabled') +
-        '>Use estimate</button></div>' +
+        '>' +
+        esc(tr('Use estimate')) +
+        '</button></div>' +
         field('bpm', 'BPM', b.bpm, 'number', 'min="20" max="320" step="any"') +
         field('offset', 'First beat (s)', b.offset, 'number', 'min="0" max="3600" step="any"') +
-        '<label class="field"><span>Grid</span><select name="division">' +
+        '<label class="field"><span>' +
+        esc(tr('Grid')) +
+        '</span><select name="division">' +
         [0.25, 0.5, 1, 2, 3, 4]
           .map(
             (n) =>
@@ -106,24 +114,44 @@ const Beats = (() => {
               '" ' +
               (n === b.division ? 'selected' : '') +
               '>' +
-              {
-                0.25: 'Every 4 beats',
-                0.5: 'Every 2 beats',
-                1: 'Every beat',
-                2: 'Half beats',
-                3: 'Triplets',
-                4: 'Quarter beats',
-              }[n] +
+              esc(
+                tr(
+                  {
+                    0.25: 'Every 4 beats',
+                    0.5: 'Every 2 beats',
+                    1: 'Every beat',
+                    2: 'Half beats',
+                    3: 'Triplets',
+                    4: 'Quarter beats',
+                  }[n]
+                )
+              ) +
               '</option>'
           )
           .join('') +
         '</select></label>' +
         '<label class="check"><input name="snap" type="checkbox" ' +
         (b.snap ? 'checked' : '') +
-        '> Snap scrubbing and key drags near beats</label>' +
-        '<label class="field"><span>Apply</span><select name="mode"><option value="grid">Show grid</option><option value="keys">Quantize selected keys</option><option value="pulse">Pulse selected layers</option></select></label>' +
+        '> ' +
+        esc(tr('Snap scrubbing and key drags near beats')) +
+        '</label>' +
+        '<label class="field"><span>' +
+        esc(tr('Apply')) +
+        '</span><select name="mode"><option value="grid">' +
+        esc(tr('Show grid')) +
+        '</option><option value="keys">' +
+        esc(tr('Quantize selected keys')) +
+        '</option><option value="pulse">' +
+        esc(tr('Pulse selected layers')) +
+        '</option></select></label>' +
         field('amount', 'Pulse (%)', 15, 'number', 'min="1" max="150"') +
-        '<p>Pulse adds scale keys from the playhead to the layer’s end. Quantize moves highlighted diamonds to the nearest grid lines.</p>',
+        '<p>' +
+        esc(
+          tr(
+            'Pulse adds scale keys from the playhead to the layer’s end. Quantize moves highlighted diamonds to the nearest grid lines.'
+          )
+        ) +
+        '</p>',
       (v) => {
         const b = { bpm: +v.bpm, offset: +v.offset, division: +v.division, snap: !!v.snap };
         if (v.mode === 'pulse' && !editable().length) throw Error('Select an unlocked layer to pulse');
@@ -155,7 +183,7 @@ const Beats = (() => {
         });
       },
       'Apply',
-      S.doc.beats ? '<button data-act="clearGrid" type="button">Clear grid</button>' : ''
+      S.doc.beats ? '<button data-act="clearGrid" type="button">' + esc(tr('Clear grid')) + '</button>' : ''
     );
     const f = d.querySelector('form').elements;
     let taps = [];
@@ -165,7 +193,7 @@ const Beats = (() => {
       taps.push(t);
       if (taps.length > 8) taps.shift();
       if (taps.length > 1) f.bpm.value = clamp(Math.round((60000 * (taps.length - 1)) / (t - taps[0])), 20, 320);
-      $('#tap').textContent = 'Tap · ' + taps.length;
+      $('#tap').textContent = tr('Tap · {0}', taps.length);
     };
     $('#detect').onclick = () => {
       f.bpm.value = detected.bpm;
