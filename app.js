@@ -1,0 +1,798 @@
+'use strict';
+const historyStack = [],
+  future = [],
+  storageKey = 'displaykit-designer-v1';
+let before, clipboard, saveTimer;
+function snapshot() {
+  return { data: JSON.stringify(S.doc), audio: Timeline.audio(), sel: [...S.sel], time: S.time };
+}
+function begin() {
+  stop();
+  before = snapshot();
+}
+function commit() {
+  try {
+    DK.validate(S.doc);
+  } catch (err) {
+    restore(before);
+    toast(err.message);
+    return;
+  }
+  S.tree = DK.tree(S.doc);
+  const data = JSON.stringify(S.doc);
+  if (before && (data !== before.data || before.audio !== Timeline.audio())) {
+    historyStack.push(before);
+    future.length = 0;
+    if (historyStack.length > 70 || historyStack.length * data.length > 36e6) historyStack.shift();
+    autosave();
+  }
+  before = null;
+  refresh();
+}
+function edit(fn) {
+  begin();
+  try {
+    fn();
+  } catch (err) {
+    restore(before);
+    throw err;
+  }
+  commit();
+}
+function restore(state) {
+  stop();
+  S.doc = JSON.parse(state.data);
+  Timeline.setAudio(state.audio);
+  S.time = state.time;
+  S.sel = state.sel;
+  S.keys = [];
+  before = null;
+  S.tree = DK.tree(S.doc);
+  refresh();
+  autosave();
+}
+function autosave() {
+  clearTimeout(saveTimer);
+  $('#status').textContent = 'Saving…';
+  saveTimer = setTimeout(persist, 350);
+}
+function persist() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  try {
+    localStorage.setItem(storageKey, JSON.stringify({ doc: S.doc, time: S.time, sel: S.sel }));
+    $('#status').innerHTML = icon('check', 13) + ' Saved locally';
+  } catch {
+    $('#status').textContent = 'Use Save to keep edits';
+  }
+}
+window.addEventListener('pagehide', () => {
+  if (saveTimer) persist();
+});
+function refreshFrame() {
+  Stage.render();
+  Timeline.frame();
+  Inspector.frame();
+}
+function refresh(reveal = false) {
+  S.sel = S.sel.filter((id) => L(id));
+  S.keys = S.keys.filter(({ l, p, k }) => L(l.id) === l && l.keys[p]?.includes(k));
+  $('#name').textContent = S.doc.name;
+  $('[data-act="undo"]').disabled = !historyStack.length;
+  $('[data-act="redo"]').disabled = !future.length;
+  drawLayers(reveal);
+  Inspector.render();
+  Timeline.render(reveal);
+  Stage.render();
+}
+function toggle(id, extend) {
+  if (!extend) return [id];
+  return S.sel.includes(id) ? S.sel.filter((a) => a !== id) : [...S.sel, id];
+}
+function select(ids, reveal = true) {
+  stop();
+  S.sel = ids;
+  S.keys = [];
+  S.showBox = true;
+  S.panel = 'properties';
+  if (reveal) for (const l of selected()) for (const p of S.tree.ancestors(l)) S.collapsed.delete(p.id);
+  refresh(reveal);
+}
+function change(l, p, v) {
+  if (typeof v === 'number') {
+    if (!isFinite(v)) return;
+    v = round(clamp(v, p === 'opacity' ? 0 : -1e6, p === 'opacity' ? 1 : 1e6));
+  }
+  if (!Object.hasOwn(props, p)) {
+    l[p] = v;
+    return;
+  }
+  if (l.keys[p]?.length || S.auto) {
+    if (!l.keys[p]?.length && S.time > l.start) put(l, p, l.start, l[p]);
+    put(l, p, S.time, v);
+  } else l[p] = v;
+}
+function removeKey({ l, p, k }) {
+  if (!l.keys[p] || frozen(l)) return;
+  l.keys[p] = l.keys[p].filter((a) => a !== k);
+  if (!l.keys[p].length) {
+    l[p] = k.v;
+    delete l.keys[p];
+  }
+}
+function dedupe(layers) {
+  for (const l of layers)
+    for (const p in l.keys) l.keys[p] = [...new Map(l.keys[p].map((k) => [k.t, k])).values()].sort((a, b) => a.t - b.t);
+}
+function shiftProp(l, p, amount) {
+  l[p] += amount;
+  for (const k of l.keys[p] || []) k.v += amount;
+}
+function added(list) {
+  S.doc.layers.push(...list);
+  S.tree = DK.tree(S.doc);
+  for (const l of list) if (group(l)) S.collapsed.add(l.id);
+  const roots = S.tree.roots(list);
+  S.sel = roots.map((l) => l.id);
+  for (const l of roots) for (const p of S.tree.ancestors(l)) S.collapsed.delete(p.id);
+  S.keys = [];
+  S.showBox = true;
+  S.panel = 'properties';
+  $('#filter').value = '';
+  tab('layers');
+}
+function addLayer(type, options = {}) {
+  const name = type === 'line' ? 'Line' : types[type];
+  const props = { x: 960, y: 540, end: S.doc.duration, color: '#a990ff', w: 210, h: 210 };
+  if (type === 'text') Object.assign(props, { w: 540, h: 88, text: 'New caption', color: '#ffffff' });
+  if (type === 'line') Object.assign(props, { w: 300, h: 6 });
+  if (type === 'glow') Object.assign(props, { w: 400, h: 400, color: '#5eecff' });
+  if (type === 'group' || type === 'clip') Object.assign(props, { w: 600, h: 400 });
+  edit(() => added([DK.layer(type === 'line' ? 'rect' : type, name, { ...props, ...options })]));
+  if (type === 'text') $('#caption')?.select();
+  if (type === 'clip') toast('Drag layers onto this mask in the Layers panel');
+}
+function drawLayers(reveal) {
+  const filter = $('#filter').value.trim().toLowerCase(),
+    el = $('#layers');
+  const matches = new Set();
+  if (filter)
+    for (const l of S.doc.layers)
+      if (l.name.toLowerCase().includes(filter)) {
+        matches.add(l);
+        for (const p of S.tree.ancestors(l)) matches.add(p);
+      }
+  const rows = [];
+  function visit(l, depth) {
+    if (filter && !matches.has(l)) return;
+    const nested = S.tree.children(l.id),
+      open = filter || !S.collapsed.has(l.id);
+    const state = (S.sel.includes(l.id) ? ' sel' : '') + (l.hidden ? ' muted' : '');
+    rows.push(
+      '<div draggable="true" data-id="' +
+        l.id +
+        '" style="--tint:' +
+        tint(l) +
+        ';padding-left:' +
+        Math.min(100, 6 + depth * 14) +
+        'px" class="layer' +
+        state +
+        '">' +
+        '<button class="fold ' +
+        (open ? 'open' : '') +
+        '" data-do="fold">' +
+        (nested.length ? icon('chev', 13) : '') +
+        '</button>' +
+        icon(l.type, 15) +
+        '<span title="' +
+        esc(l.name) +
+        '">' +
+        esc(l.name) +
+        '</span>' +
+        '<button class="visibility ' +
+        (l.hidden ? 'fixed' : '') +
+        '" data-do="eye" title="Visibility">' +
+        icon(l.hidden ? 'hidden' : 'eye', 14) +
+        '</button>' +
+        '<button class="locking ' +
+        (l.locked ? 'fixed' : '') +
+        '" data-do="lock" title="Lock">' +
+        icon(l.locked ? 'lock' : 'unlock', 13) +
+        '</button></div>'
+    );
+    if (open) for (const child of [...nested].reverse()) visit(child, depth + 1);
+  }
+  for (const l of [...S.tree.children()].reverse()) visit(l, 0);
+  el.innerHTML =
+    rows.join('') ||
+    '<div class="empty">' +
+      (filter ? 'No matching layers' : 'Draw on the stage or<br>choose a rig from the Library.') +
+      '</div>';
+  const target = el.querySelector('.sel');
+  if (reveal && target)
+    el.scrollTop += target.getBoundingClientRect().top - el.getBoundingClientRect().top - el.clientHeight * 0.55;
+}
+const list = $('#layers');
+$('#filter').oninput = () => drawLayers(false);
+list.onclick = (e) => {
+  const row = e.target.closest('[data-id]');
+  if (!row) return;
+  const l = L(row.dataset.id);
+  switch (e.target.closest('button')?.dataset.do) {
+    case 'fold':
+      if (S.collapsed.has(l.id)) S.collapsed.delete(l.id);
+      else S.collapsed.add(l.id);
+      drawLayers(false);
+      break;
+    case 'eye':
+      edit(() => (l.hidden = !l.hidden));
+      break;
+    case 'lock':
+      edit(() => (l.locked = !l.locked));
+      break;
+    default:
+      select(toggle(l.id, e.shiftKey || e.ctrlKey || e.metaKey), false);
+  }
+};
+list.oncontextmenu = (e) => {
+  e.preventDefault();
+  const row = e.target.closest('[data-id]');
+  if (row && !S.sel.includes(row.dataset.id)) select([row.dataset.id], false);
+  layerMenu(e);
+};
+list.ondragstart = (e) => {
+  const row = e.target.closest('[data-id]');
+  if (!row) return;
+  S.moving = row.dataset.id;
+  e.dataTransfer.setData('text/plain', S.moving);
+  e.dataTransfer.effectAllowed = 'move';
+};
+function dropState(e) {
+  const row = e.target.closest('[data-id]');
+  if (!row) return {};
+  const target = L(row.dataset.id),
+    r = row.getBoundingClientRect(),
+    u = (e.clientY - r.top) / r.height;
+  return { row, target, action: group(target) && u > 0.22 && u < 0.78 ? 'nest' : u < 0.5 ? 'above' : 'below' };
+}
+function clearDrag() {
+  for (const row of $$('.above,.below,.nest')) row.classList.remove('above', 'below', 'nest');
+}
+list.ondragover = (e) => {
+  if (!S.moving) return;
+  e.preventDefault();
+  clearDrag();
+  const { row, action } = dropState(e);
+  row?.classList.add(action);
+};
+list.ondragend = () => {
+  S.moving = null;
+  clearDrag();
+};
+list.ondrop = (e) => {
+  e.preventDefault();
+  clearDrag();
+  const l = L(S.moving);
+  S.moving = null;
+  const { target, action } = dropState(e);
+  if (!l || target === l) return;
+  reparent(l, action === 'nest' ? target : L(target?.parent), action === 'nest' ? null : target, action);
+};
+// Keep the center in place at the current frame. Other frames inherit the new parent's motion.
+function reparent(l, parent, sibling, action) {
+  if (frozen(l) || (parent && (frozen(parent) || parent === l || S.tree.ancestors(parent).includes(l)))) {
+    toast('Choose an unlocked parent outside this layer');
+    return;
+  }
+  edit(() => {
+    if (l.parent !== (parent?.id ?? null)) {
+      const root = parent ? Stage.world(parent) : new DOMMatrix();
+      const pos = Stage.local(root, Stage.pt(Stage.world(l)));
+      if (!Number.isFinite(pos.x + pos.y)) {
+        toast('Cannot parent to a zero-scale layer');
+        return;
+      }
+      for (const p of ['x', 'y']) shiftProp(l, p, pos[p] - value(l, p, S.time));
+      l.parent = parent?.id ?? null;
+      if (parent) S.collapsed.delete(parent.id);
+    }
+    const a = S.doc.layers;
+    a.splice(a.indexOf(l), 1);
+    if (sibling) a.splice(a.indexOf(sibling) + (action === 'above' ? 1 : 0), 0, l);
+    else a.push(l);
+    S.sel = [l.id];
+    S.keys = [];
+  });
+}
+function reorder(dir) {
+  const l = current();
+  if (!l || frozen(l)) return;
+  const a = S.tree.children(l.parent),
+    b = a[a.indexOf(l) + dir];
+  if (b) reparent(l, L(l.parent), b, dir === 1 ? 'above' : 'below');
+}
+function makeGroup(type = 'group') {
+  const items = editable();
+  if (!items.length) {
+    addLayer(type);
+    return;
+  }
+  if (items.some((l) => l.parent !== items[0].parent)) {
+    toast('Select siblings under the same parent');
+    return;
+  }
+  const corners = items.flatMap((l) =>
+    Stage.corners(
+      new DOMMatrix()
+        .translate(value(l, 'x', S.time), value(l, 'y', S.time))
+        .rotate(value(l, 'rotation', S.time))
+        .scale(value(l, 'sx', S.time), value(l, 'sy', S.time)),
+      l.w,
+      l.h
+    )
+  );
+  const axis = (p) => [Math.min(...corners.map((c) => c[p])), Math.max(...corners.map((c) => c[p]))];
+  const [x, r] = axis('x'),
+    [y, b] = axis('y');
+  const g = DK.layer(type, type === 'clip' ? 'Clipping mask' : 'Group', {
+    parent: items[0].parent,
+    x: (x + r) / 2,
+    y: (y + b) / 2,
+    w: Math.max(1, r - x),
+    h: Math.max(1, b - y),
+    end: S.doc.duration,
+  });
+  edit(() => {
+    const a = S.doc.layers;
+    a.splice(Math.max(...items.map((l) => a.indexOf(l))) + 1, 0, g);
+    for (const l of items) {
+      l.parent = g.id;
+      shiftProp(l, 'x', -g.x);
+      shiftProp(l, 'y', -g.y);
+    }
+    S.sel = [g.id];
+    S.keys = [];
+    S.showBox = true;
+  });
+}
+function copy(asLayers = false) {
+  if (S.keys.length && !asLayers) {
+    clipboard = { keys: S.keys.map(({ l, k, p }) => ({ id: l.id, k: structuredClone(k), p })) };
+  } else {
+    const items = editable();
+    if (!items.length) return false;
+    clipboard = {
+      layers: structuredClone(items.flatMap((l) => S.tree.family(l))),
+      roots: items.map((l) => l.id),
+      positions: new Map(items.map((l) => [l.id, Stage.pt(Stage.world(l))])),
+      credit: S.doc.credit,
+    };
+  }
+  return true;
+}
+function cloneLayers(data, x, y, angle = 0, time = 0) {
+  const ids = new Map(data.layers.map((l) => [l.id, DK.uid()]));
+  const layers = structuredClone(data.layers);
+  for (const l of layers) {
+    if (data.roots.includes(l.id)) {
+      if (l.parent && !L(l.parent)) {
+        const pos = data.positions.get(l.id);
+        for (const p of ['x', 'y']) shiftProp(l, p, pos[p] - value(l, p, S.time));
+        l.parent = null;
+      }
+      shiftProp(l, 'x', x);
+      shiftProp(l, 'y', y);
+      shiftProp(l, 'rotation', angle);
+    } else l.parent = ids.get(l.parent);
+    l.id = ids.get(l.id);
+    l.start = clamp(l.start + time, 0, S.doc.duration);
+    l.end = clamp(l.end + time, l.start, S.doc.duration);
+    for (const { k } of Timeline.entries(l)) k.t = clamp(k.t + time, 0, S.doc.duration);
+  }
+  dedupe(layers);
+  return layers;
+}
+function paste() {
+  if (!clipboard) return;
+  edit(() => {
+    if (clipboard.layers) {
+      added(cloneLayers(clipboard, 32, 32));
+      if (clipboard.credit && !S.doc.credit) S.doc.credit = clipboard.credit;
+    } else {
+      const items = clipboard.keys,
+        t = Math.min(...items.map((a) => a.k.t));
+      const single = items.every((a) => a.id === items[0].id);
+      S.keys = [];
+      for (const a of items) {
+        const l = single && current() ? current() : L(a.id);
+        if (!l || frozen(l)) continue;
+        S.keys.push({ l, p: a.p, k: put(l, a.p, snapTime(a.k.t - t + S.time), a.k.v, a.k.e) });
+      }
+    }
+  });
+}
+function arrayDialog() {
+  if (!copy(true)) return toast('Select an unlocked layer first');
+  const data = clipboard;
+  const anchor = L(data.roots[0]);
+  if (data.roots.some((id) => L(id).parent !== anchor.parent))
+    return toast('Choose siblings under the same parent to repeat');
+  modal(
+    'Repeat selection',
+    '<p>Set the offset for each new copy. Rotation moves copies along a circle around the first layer’s local origin plus the pivot offset.</p>' +
+      field('count', 'Copies', 5, 'number', 'min="1" max="200"') +
+      [
+        ['x', 'X step', 60],
+        ['y', 'Y step', 0],
+        ['a', 'Angle step (°)', 0],
+        ['px', 'Pivot X', 0],
+        ['py', 'Pivot Y', 0],
+        ['t', 'Delay (s)', 0],
+      ]
+        .map(([k, n, v]) => field(k, n, v, 'number', 'step="any"'))
+        .join(''),
+    (v) => {
+      if (data.layers.length * v.count + S.doc.layers.length > 10000)
+        throw Error('Reduce copies to stay under 10,000 layers');
+      edit(() => {
+        const copies = [];
+        for (let i = 1; i <= +v.count; i++) {
+          const a = (i * v.a * Math.PI) / 180;
+          const x = i * v.x + v.px * (1 - Math.cos(a)) + v.py * Math.sin(a);
+          const y = i * v.y + v.py * (1 - Math.cos(a)) - v.px * Math.sin(a);
+          const list = cloneLayers(data, x, y, i * v.a, i * v.t);
+          for (const [j, l] of list.entries()) {
+            const source = data.layers[j];
+            if (!data.roots.includes(source.id)) continue;
+            const dx = value(source, 'x', S.time) - value(anchor, 'x', S.time);
+            const dy = value(source, 'y', S.time) - value(anchor, 'y', S.time);
+            shiftProp(l, 'x', dx * (Math.cos(a) - 1) - dy * Math.sin(a));
+            shiftProp(l, 'y', dx * Math.sin(a) + dy * (Math.cos(a) - 1));
+          }
+          copies.push(...list);
+        }
+        added(copies);
+      });
+    },
+    'Create copies'
+  );
+}
+function layerMenu(e) {
+  menu(
+    e.currentTarget instanceof HTMLButtonElement
+      ? e.currentTarget
+      : { left: e.clientX, bottom: e.clientY, top: e.clientY },
+    [
+      ['Group', controls.group, 'Ctrl G', 'group'],
+      ['Clip selection', () => makeGroup('clip'), '', 'clip'],
+      ['Repeat…', arrayDialog, '', 'library'],
+      null,
+      ['Duplicate', controls.duplicate, 'Ctrl D', 'duplicate'],
+      ['Copy', () => copy(), 'Ctrl C'],
+      ['Paste', paste, 'Ctrl V'],
+      ['Bring forward', controls.up, ']'],
+      ['Send backward', controls.down, '['],
+      null,
+      ['Delete', controls.delete, 'Del', 'delete'],
+    ]
+  );
+}
+function remove() {
+  edit(() => {
+    if (S.keys.length) {
+      for (const a of S.keys) removeKey(a);
+      S.keys = [];
+    } else {
+      const doomed = new Set(editable().flatMap((l) => S.tree.family(l)));
+      S.doc.layers = S.doc.layers.filter((l) => !doomed.has(l));
+      S.sel = [];
+    }
+  });
+}
+function project(doc, example = false, recovery = null) {
+  stop();
+  DK.validate(doc);
+  Timeline.clearAudio();
+  S.doc = doc;
+  S.tree = DK.tree(doc);
+  S.panel = 'properties';
+  S.showBox = false;
+  S.time = recovery ? clamp(recovery.time, 0, doc.duration) : example ? 18 : 0;
+  const focus = doc.layers.find((l) => l.name === 'Reactor core') || doc.layers.at(-1);
+  S.sel = recovery ? recovery.sel : focus ? [focus.id] : [];
+  S.expanded.clear();
+  S.keys = [];
+  S.collapsed = new Set(doc.layers.filter(group).map((l) => l.id));
+  for (const l of selected()) for (const a of S.tree.ancestors(l)) S.collapsed.delete(a.id);
+  historyStack.length = 0;
+  future.length = 0;
+  before = null;
+  S.tZoom = 1;
+  $('#tz').value = 0;
+  $('#filter').value = '';
+  $('#tracks').scrollTop = 0;
+  $('#tracks').scrollLeft = 0;
+  Stage.tool('select');
+  controls.fit();
+  tab('layers');
+  refresh(true);
+  if (example) $('#status').textContent = 'Example';
+  else if (recovery) $('#status').innerHTML = icon('check', 13) + ' Restored';
+  else autosave();
+}
+function replaceProject(doc, example = false) {
+  DK.validate(doc);
+  if (!S.doc.layers.length && !historyStack.length) {
+    project(doc, example);
+    persist();
+    return;
+  }
+  modal(
+    'Switch project?',
+    '<p>The current local draft will be replaced. Save a file first to keep a separate copy.</p>',
+    () => {
+      project(doc, example);
+      persist();
+    },
+    'Continue',
+    '<button type="button" data-act="save">' + icon('save') + ' Save current</button>'
+  );
+}
+$('#load').onchange = async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    replaceProject(JSON.parse(await file.text()));
+  } catch (err) {
+    toast('Open failed · ' + err.message);
+  }
+};
+function exportCode() {
+  stop();
+  const d = S.doc;
+  const suggestion =
+    d.name
+      .replace(/[^a-zA-Z0-9]+/g, ' ')
+      .trim()
+      .split(' ')
+      .map((s) => s.charAt(0).toUpperCase() + s.slice(1))
+      .join('') + 'Layer';
+  const title = DK.validClassName(suggestion) ? suggestion : 'SequenceLayer';
+  let source = '';
+  const dialog = modal(
+    'Export C#',
+    field('className', 'Class name', title) +
+      '<label class="field"><span>Target</span><select name="target"><option value="native">Standalone DisplayKit 15.0</option><option value="kit">ReinforcementsSystem 15.0</option></select></label>' +
+      '<div id="summary"></div><textarea id="source" aria-label="Generated C# source" readonly spellcheck="false"></textarea>' +
+      '<p id="hint"></p>',
+    (a) => {
+      if (!source) return false;
+      download(source, a.className + '.cs', 'text/plain;charset=utf-8');
+      toast('C# exported');
+    },
+    'Download .cs',
+    '<button type="button" data-act="copyCS">' + icon('duplicate') + ' Copy code</button>'
+  );
+  const form = dialog.querySelector('form');
+  function update() {
+    const name = form.elements.className.value,
+      standalone = form.elements.target.value === 'native';
+    source = '';
+    try {
+      if (!DK.validClassName(name))
+        throw Error('Choose a unique class name starting with a capital letter. Use letters, digits and underscores.');
+      source = DK.exportCS(DK.validate(d), name, standalone);
+      $('#hint').textContent =
+        (standalone ? 'Requires Northwood.SCPSL, Unity and Mirror. ' : 'Place in DisplayKitUi on release/15.0. ') +
+        'Create for one viewer, call SpawnTo next frame, wait for Ready, then Render(elapsedSeconds). Call Destroy on completion or interruption. Your host plays any audio separately.';
+    } catch (err) {
+      $('#hint').textContent = err.message;
+    }
+    $('#source').value = source;
+    $('#source').scrollTop = 0;
+    $('#summary').textContent =
+      DK.elementCount(d).toLocaleString() +
+      ' elements per viewer  ·  ' +
+      d.duration +
+      's at ' +
+      d.fps +
+      ' fps  ·  ' +
+      Math.ceil(new Blob([source]).size / 1024) +
+      ' KB';
+    form.querySelector('[type=submit]').disabled = !source;
+  }
+  controls.copyCS = async () => {
+    try {
+      await navigator.clipboard.writeText(source);
+      toast('C# copied');
+    } catch {
+      $('#source').select();
+      document.execCommand('copy');
+    }
+  };
+  form.oninput = update;
+  update();
+}
+function help() {
+  modal(
+    'Design a sequence',
+    '<p>Draw a shape on the stage or choose a motion rig from the Library. Shift-click to select several layers. Drag the selection, handles or rotation knob. Hold Ctrl to pick inside a selected group.</p>' +
+      '<p>Press I for the first pose, scrub to a new time, then move the shape. Animated values create keys automatically. Turn on Auto key to animate a fresh property in one move.</p>' +
+      '<p>Expand a timeline row to edit one channel. Drag diamonds to retime, Shift-click for multiple keys. The curve controls how a key leads into the next. Drag a layer onto a group or mask to nest it.</p>' +
+      [
+        ['Select / pan', 'V / H'],
+        ['Rectangle / ellipse / line', 'R / O / L'],
+        ['Ring / glow / text / mask', 'U / B / T / M'],
+        ['Insert / auto key', 'I / N'],
+        ['Play / preview', 'Space / F'],
+        ['Step frames / jump keys', '← → / J K'],
+        ['Start / end', 'Home / End'],
+        ['Beat tools / import artwork', 'Shift B / Shift I'],
+        ['Group / duplicate', 'Ctrl G / D'],
+        ['Copy / paste layers or keys', 'Ctrl C / V'],
+        ['Repeat selection', 'Ctrl Alt D'],
+        ['Grid / snap / onion skin', 'Shift G / S / O'],
+        ['Zoom / fit', 'Wheel / 0'],
+        ['New / open / save / export', 'Ctrl N / O / S / E'],
+      ]
+        .map(([label, key]) => '<div class="shortcut">' + label + '<kbd>' + key + '</kbd></div>')
+        .join('') +
+      '<p>Drafts are saved on this device. Save a project file for sharing. Audio stays local and needs to be reattached. Browser type and glow previews can differ from the game.</p>' +
+      (S.doc.credit ? '<p>' + esc(S.doc.credit) + '</p>' : ''),
+    null,
+    'Done'
+  );
+}
+Object.assign(controls, {
+  undo: () => {
+    if (historyStack.length) {
+      future.push(snapshot());
+      restore(historyStack.pop());
+    }
+  },
+  redo: () => {
+    if (future.length) {
+      historyStack.push(snapshot());
+      restore(future.pop());
+    }
+  },
+  layers: () => tab('layers'),
+  library: () => tab('library'),
+  group: () => makeGroup(),
+  duplicate: () => {
+    if (copy(true)) paste();
+  },
+  delete: remove,
+  up: () => reorder(1),
+  down: () => reorder(-1),
+  more: (b) => layerMenu({ currentTarget: b }),
+  add: (b) =>
+    menu(
+      b,
+      Object.entries(types)
+        .map(([type, name]) => [name, () => addLayer(type), '', type])
+        .concat([
+          null,
+          ['Import artwork', () => controls.artwork(), '', 'artwork'],
+          ['Motion library', controls.library, '', 'library'],
+        ])
+    ),
+  left: () => document.body.classList.toggle('hideL'),
+  right: () => document.body.classList.toggle('hideR'),
+  new: () => replaceProject(DK.blank()),
+  example: () => replaceProject(DK.example(), true),
+  open: () => $('#load').click(),
+  save: () => {
+    download(JSON.stringify(S.doc), S.doc.name.replace(/[\\/:*?"<>|]/g, '_') + '.dk.json', 'application/json');
+    persist();
+    toast('Saved editable project');
+  },
+  export: exportCode,
+  help,
+  file: (b) =>
+    menu(b, [
+      ['New project', controls.new, 'Ctrl N', 'add'],
+      ['Open project…', controls.open, 'Ctrl O', 'open'],
+      ['Save project', controls.save, 'Ctrl S', 'save'],
+      ['Export C#…', controls.export, 'Ctrl E', 'export'],
+      null,
+      ['Import artwork…', () => controls.artwork(), '', 'artwork'],
+      ['Beat tools', controls.beat, '', 'beat'],
+      ['Project settings', controls.scene],
+      ['Load Site-13 example', controls.example],
+      ['Guide & shortcuts', help, '?', 'help'],
+    ]),
+});
+document.addEventListener('keydown', (e) => {
+  if ($('dialog').open) return;
+  if (e.key === 'Escape') {
+    $('#menu').hidden = true;
+    if (S.full) controls.fullscreen();
+    else {
+      document.activeElement.blur();
+      Stage.tool('select');
+      select([]);
+    }
+    return;
+  }
+  if (e.target.closest('input,textarea,select,[contenteditable]')) {
+    if (e.key === 'Enter' && !e.target.matches('textarea')) e.target.blur();
+    return;
+  }
+  const cmd = e.ctrlKey || e.metaKey,
+    k = e.key.toLowerCase();
+  const action = cmd
+    ? {
+        z: e.shiftKey ? 'redo' : 'undo',
+        y: 'redo',
+        s: 'save',
+        e: 'export',
+        o: 'open',
+        n: 'new',
+        g: 'group',
+        d: e.altKey ? arrayDialog : 'duplicate',
+        c: () => copy(),
+        v: paste,
+        a: () => select(S.tree.children().map((l) => l.id)),
+      }[k]
+    : e.shiftKey
+      ? { b: 'beat', i: 'artwork', g: 'grid', s: 'snap', o: 'onion', m: 'marker', '?': 'help' }[k]
+      : {
+          v: 'select',
+          h: 'hand',
+          r: 'rect',
+          o: 'ellipse',
+          l: 'line',
+          u: 'ring',
+          b: 'glow',
+          m: 'clip',
+          t: 'text',
+          i: 'key',
+          n: 'autokey',
+          f: 'fullscreen',
+          a: () => $('[data-act=add]').click(),
+          j: 'prev',
+          k: 'next',
+          home: 'first',
+          end: 'last',
+          0: 'fit',
+          ' ': 'play',
+          '[': 'down',
+          ']': 'up',
+          delete: remove,
+          backspace: remove,
+          '?': 'help',
+        }[k];
+  if (action) {
+    e.preventDefault();
+    if (e.repeat && k === ' ') return;
+    if (typeof action === 'function') action();
+    else controls[action]();
+  } else if (k === 'arrowright' || k === 'arrowleft') {
+    e.preventDefault();
+    seek(S.time + ((k === 'arrowright' ? 1 : -1) * (e.shiftKey ? 10 : 1)) / S.doc.fps);
+  }
+});
+for (const id of ['L', 'R', 'T'])
+  $('#split' + id).onpointerdown = (e) => {
+    const start = id === 'T' ? $('#time').offsetHeight : $(id === 'L' ? '#left' : '#right').offsetWidth;
+    drag(e, (d) => {
+      const n =
+        id === 'T'
+          ? clamp(start - d.y, 130, innerHeight * 0.68)
+          : clamp(start + d.x * (id === 'L' ? 1 : -1), 188, innerWidth * 0.38);
+      document.body.style.setProperty('--size' + id, n + 'px');
+      if (id === 'L') Timeline.render();
+    });
+  };
+if (innerWidth < 850) document.body.classList.add('hideR');
+if (innerWidth < 620) document.body.classList.add('hideL');
+try {
+  const stored = JSON.parse(localStorage.getItem(storageKey));
+  if (stored) project(stored.doc, false, stored);
+  else project(DK.example(), true);
+} catch (error) {
+  console.warn(error);
+  project(DK.example(), true);
+}

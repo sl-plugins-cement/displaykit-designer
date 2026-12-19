@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#17181d" />
+    <meta
+      name="description"
+      content="Animate DisplayKit scenes with a visual timeline, reusable rigs and C# export. Your projects stay on this device."
+    />
+    <title>DisplayKit Designer</title>
+    <link rel="icon" href="mark.svg" />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <button class="brand" data-act="file" aria-label="Project menu">
+        <img src="mark.svg" alt="" /><strong>DisplayKit <span>Designer</span></strong>
+      </button>
+      <i></i><button class="project" data-act="file"><b id="name"></b><s data-i="down"></s></button>
+      <div class="spacer"></div>
+      <small id="status"></small>
+      <button data-act="undo" title="Undo  Ctrl Z"></button><button data-act="redo" title="Redo  Ctrl Shift Z"></button>
+      <i></i>
+      <button data-act="help" title="Guide and shortcuts  ?"></button>
+      <button data-act="open" title="Open project  Ctrl O"></button>
+      <button data-act="save" title="Save project  Ctrl S"><s data-i="save"></s><span>Save</span></button>
+      <button data-act="export" class="primary" title="Export C#  Ctrl E"><s data-i="export"></s>Export C#</button>
+    </header>
+    <main>
+      <aside id="left">
+        <nav class="tabs">
+          <button data-act="layers" class="active">Layers</button><button data-act="library">Library</button>
+          <div class="spacer"></div>
+          <button data-act="add" title="Add layer  A"></button>
+        </nav>
+        <div id="layerPanel">
+          <div class="search">
+            <s data-i="search"></s
+            ><input type="search" id="filter" placeholder="Find a layer…" aria-label="Search layers" />
+          </div>
+          <div id="layers" class="scroll"></div>
+          <footer>
+            <button data-act="group" title="Group selection  Ctrl G"></button
+            ><button data-act="duplicate" title="Duplicate  Ctrl D"></button>
+            <button data-act="up" title="Bring forward  ]"></button
+            ><button data-act="down" title="Send backward  ["></button>
+            <div class="spacer"></div>
+            <button data-act="more" title="More layer actions"></button>
+            <button data-act="delete" title="Delete selection  Del"></button>
+          </footer>
+        </div>
+        <div id="library" class="scroll" hidden></div>
+      </aside>
+      <article>
+        <nav class="tools" id="tools"></nav>
+        <div id="view"><canvas id="stage" tabindex="0" aria-label="Animation stage"></canvas></div>
+        <footer id="viewportBar">
+          <button data-act="left" title="Toggle layers"></button><small id="dims">1920 × 1080</small>
+          <div class="spacer"></div>
+          <button data-act="minus" title="Zoom out"></button
+          ><button id="zoom" data-act="fit" title="Fit to view  0"></button
+          ><button data-act="plus" title="Zoom in"></button>
+          <div class="spacer"></div>
+          <button data-act="fullscreen" title="Preview  F"></button
+          ><button data-act="right" title="Toggle properties"></button>
+        </footer>
+      </article>
+      <aside id="right">
+        <nav class="tabs">
+          <button data-act="properties" class="active">Properties</button><button data-act="scene">Project</button>
+        </nav>
+        <div id="inspect" class="scroll"></div>
+      </aside>
+      <div id="splitL" class="split"></div>
+      <div id="splitR" class="split"></div>
+    </main>
+    <section id="time">
+      <div id="splitT" class="split"></div>
+      <nav class="transport" id="transport"></nav>
+      <div id="tracks"></div>
+    </section>
+    <input hidden type="file" id="load" accept=".json,.dk,application/json" />
+    <input hidden type="file" id="sound" accept="audio/*" />
+    <div id="menu" hidden></div>
+    <div id="toast" role="status" hidden></div>
+    <dialog><div id="modal"></div></dialog>
+    <script src="model.js"></script>
+    <script src="example.js"></script>
+    <script src="rigs.js"></script>
+    <script src="export.js"></script>
+    <script src="effects.js"></script>
+    <script src="templates.js"></script>
+    <script src="ui.js"></script>
+    <script src="stage.js"></script>
+    <script src="timeline.js"></script>
+    <script src="inspector.js"></script>
+    <script src="motion.js"></script>
+    <script src="library.js"></script>
+    <script src="beats.js"></script>
+    <script src="app.js"></script>
+    <script src="artwork.js"></script>
+  </body>
+</html>
