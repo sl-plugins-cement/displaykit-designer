@@ -842,7 +842,7 @@
         const tree = single
           ? { children: (id) => (id === l.id ? [result.tree.layers.get(single)] : result.tree.children(id)) }
           : result.tree;
-        Stage.draw(c, tree, S.doc, start + time);
+        DK.draw(c, tree, S.doc, start + time);
         $('#artClock').textContent = time.toFixed(2) + ' s';
       }
     }

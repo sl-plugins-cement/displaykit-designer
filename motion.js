@@ -1,5 +1,7 @@
 // Motion modifiers wrap existing layers. The generated tracks can be edited independently.
 (() => {
+  const { DK } = globalThis;
+  const { put, round, clamp } = DK;
   const field = (label, value, min, max, step = 1) => ({ label, value, min, max, step });
   const intensity = field('Strength (%)', 100, 1, 300);
   const seed = field('Seed', 17, 0, 65535);

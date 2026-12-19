@@ -1223,8 +1223,10 @@ dialog footer {
   .transport [data-act='zoomIn'] {
     display: none;
   }
-  #dims {
-    display: none;
+  #look {
+    max-width: 94px;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
 
@@ -1304,4 +1306,109 @@ dialog footer {
   #layerPanel footer {
     height: 30px;
   }
+}
+#lookFrame {
+  display: block;
+  width: 100%;
+  background: #090c12;
+  border-radius: 6px;
+  margin-bottom: 10px;
+}
+dialog:has(.rigLayout) {
+  width: min(896px, 94vw);
+}
+.rigLayout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(330px, 1fr);
+  gap: 24px;
+}
+.rigLayout #sample {
+  margin-top: 0;
+}
+.rigLayout .settingsBox {
+  overflow: auto;
+  max-height: min(61dvh, 640px);
+  padding-right: 8px;
+}
+.rigLayout .settingsBox .field:first-child {
+  margin-top: 0 !important;
+}
+.rigLayout .settingsBox .field > span {
+  flex-basis: 36%;
+}
+.sampleBox p {
+  font-size: 12px;
+}
+@media (max-width: 785px), (max-height: 510px) {
+  dialog:has(.rigLayout) {
+    width: min(480px, 94vw);
+  }
+  .rigLayout {
+    display: block;
+  }
+  .rigLayout .settingsBox {
+    max-height: none;
+    overflow: visible;
+  }
+}
+#look.active,
+dialog a,
+dialog summary {
+  color: #c1aeff;
+}
+dialog summary {
+  cursor: pointer;
+  padding: 6px 0;
+}
+#look {
+  padding: 0 9px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+.network {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 13px 0 4px;
+}
+.network input {
+  width: 15px;
+  height: 15px;
+  accent-color: #916cff;
+}
+#measure {
+  margin: 5px 0 9px;
+}
+.rigTransport {
+  display: flex;
+  align-items: center;
+  margin: 6px 0;
+  gap: 7px;
+}
+.rigTransport button {
+  min-width: 54px;
+  height: 27px;
+}
+.rigTransport input {
+  background: none;
+  padding: 0;
+  accent-color: var(--accent);
+  flex: 1;
+  min-width: 40px;
+  cursor: pointer;
+}
+.rigTransport output {
+  font: 11px var(--mono);
+  min-width: 67px;
+  text-align: right;
+}
+@media (max-height: 450px) {
+  body {
+    --sizeT: 114px;
+    grid-template-rows: 39px minmax(0, 1fr) var(--sizeT);
+  }
+}
+
+#adjust [hidden] {
+  display: none;
 }

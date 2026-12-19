@@ -21,7 +21,7 @@
     typeof name === 'string' &&
     /^[A-Z][A-Za-z0-9_]{0,127}$/.test(name) &&
     !reserved.has(name) &&
-    !/^(Build|Draw|Track)\d+$/.test(name);
+    !/^(Build|Draw|Track|MakeTrack)\d+(?:Part\d+)?$/.test(name);
 
   function num(value) {
     if (!Number.isFinite(value) || !Number.isFinite(Math.fround(value))) {
@@ -46,6 +46,26 @@
   }
 
   const comment = (value) => String(value).replace(/[\0-\x1f\u0085\u2028\u2029\u202a-\u202e\u2066-\u2069]+/g, ' ');
+
+  // Optional source snapshot. Only the JSON is read back. Never execute the
+  // surrounding C# or try to interpret arbitrary changes to generated code.
+  const projectTag = '// DisplayKitDesigner.Project.v1 ';
+  DK.embedProject = (code, doc) => {
+    const data = JSON.stringify(DK.validate(doc)).replace(
+      /[\u0085\u2028-\u202e\u2066-\u2069]/g,
+      (c) => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')
+    );
+    return code + '\n' + projectTag + data + '\n';
+  };
+  DK.readProject = (source) => {
+    const text = source.trim();
+    if (text.startsWith('{')) return DK.validate(JSON.parse(text));
+    const tag = text.lastIndexOf('\n' + projectTag);
+    if (tag < 0) throw Error('Open a .dk.json file or a C# export with an editable project included.');
+    const start = tag + 1 + projectTag.length;
+    const end = text.indexOf('\n', start);
+    return DK.validate(JSON.parse(text.slice(start, end < 0 ? undefined : end)));
+  };
 
   function paintOrder(project) {
     const { children } = DK.tree(project);
@@ -109,7 +129,54 @@
           const ease = kind === 'string' || i === keys.length - 1 ? '' : interpolation(e);
           return `        new(${num(t)}, ${format(v)}${ease}),`;
         });
-        tables.push(`    private static readonly Key<${kind}>[] ${id} =\n    {\n${rows.join('\n')}\n    };\n`);
+        // Mono's importer exhausts the server stack on a single type initializer
+        // with tens of thousands of struct literals. Bound both the factory
+        // and the individual blocks for long tracks.
+        const array = 'Key<' + kind + '>[]';
+        const factory = 'Make' + id;
+        const chunks = [];
+        const calls = [];
+        const size = 96;
+        for (let start = 0; start < rows.length && rows.length > size; start += size) {
+          const fill = factory + 'Part' + calls.length;
+          calls.push('        ' + fill + '(keys);');
+          const lines = rows
+            .slice(start, start + size)
+            .map((row, i) => '        keys[' + (start + i) + '] = ' + row.trim().slice(0, -1) + ';');
+          chunks.push(
+            '    private static void ' + fill + '(' + array + ' keys)\n    {\n' + lines.join('\n') + '\n    }'
+          );
+        }
+        const body = chunks.length
+          ? '        var keys = new Key<' +
+            kind +
+            '>[' +
+            rows.length +
+            '];\n' +
+            calls.join('\n') +
+            '\n        return keys;'
+          : '        return new ' +
+            array +
+            '\n        {\n' +
+            rows.map((row) => '    ' + row).join('\n') +
+            '\n        };';
+        tables.push(
+          '    private static readonly ' +
+            array +
+            ' ' +
+            id +
+            ' = ' +
+            factory +
+            '();\n' +
+            '    private static ' +
+            array +
+            ' ' +
+            factory +
+            '()\n    {\n' +
+            body +
+            '\n    }\n' +
+            chunks.join('\n')
+        );
       }
       return `At(${ids.get(signature)}, t)`;
     }
@@ -131,7 +198,239 @@
     return { calls, bodies };
   }
 
-  function compile(project, standalone) {
+  // Build a delivery copy. Text, exposure boundaries, discontinuities, reversals
+  // and explicitly held values retain their timing. Motion channels on a layer
+  // share sample times, so a translating + rotating surface stays coherent.
+  function schedule(project, spacing) {
+    const { duration, fps } = project;
+    const frame = (t) => Math.ceil(t * fps - 1e-6);
+    const seconds = (f) => Math.min(duration, f / fps);
+    let capacity = 850000;
+    const graph = DK.tree(project);
+    const magnitudes = new Map();
+    const peak = (l, p) => l.keys[p]?.reduce((m, k) => Math.max(m, Math.abs(k.v)), Math.abs(l[p])) ?? Math.abs(l[p]);
+    function magnification(l) {
+      if (!l) return 1;
+      if (!magnitudes.has(l))
+        magnitudes.set(l, magnification(graph.layers.get(l.parent)) * Math.max(peak(l, 'sx'), peak(l, 'sy')));
+      return magnitudes.get(l);
+    }
+    function sample(layer) {
+      const keys = { ...layer.keys };
+      const tracks = Object.keys(keys).filter(
+        (p) =>
+          p !== 'text' &&
+          keys[p].length > 1 &&
+          keys[p].some((k, i) => i && keys[p][i - 1].e !== 'hold' && k.v !== keys[p][i - 1].v)
+      );
+      if (!tracks.length || layer.hidden) return layer;
+      const from = Math.max(frame(layer.start), Math.min(...tracks.map((p) => frame(keys[p][0].t))));
+      const to = Math.min(frame(layer.end), frame(duration), Math.max(...tracks.map((p) => frame(keys[p].at(-1).t))));
+      const cost = (to - from + 1) * tracks.length;
+      if (to - from < 6 || cost > capacity) return layer;
+      capacity -= cost;
+      const hard = new Set([from, to]);
+      for (const p of tracks) {
+        const all = keys[p];
+        for (let i = 0; i < all.length; i++) {
+          const { t, v, e } = all[i],
+            a = all[i - 1],
+            b = all[i + 1];
+          if (
+            !a ||
+            !b ||
+            a.e === 'hold' ||
+            e === 'hold' ||
+            (v === a.v) !== (v === b.v) ||
+            p === 'color' ||
+            (v - a.v) * (b.v - v) < 0 ||
+            (p === 'opacity' && v !== a.v && (v === 0 || v === 1)) ||
+            ((p === 'sx' || p === 'sy') && v * a.v <= 0)
+          )
+            hard.add(frame(t));
+        }
+      }
+      // A bucket covers at most three source frames. Use its center sample,
+      // except at a boundary where the first sample must be exact.
+      const points = [...hard].filter((f) => f >= from && f <= to).sort((a, b) => a - b);
+      const slots = [];
+      for (let i = 0; i < points.length; i++) {
+        const f = points[i],
+          b = points[i + 1];
+        slots.push([f, f]);
+        if (b === undefined) continue;
+        const width = b - f;
+        const n = Math.max(1, Math.round(width / spacing), Math.ceil((width + 1) / 3));
+        const first = Math.min(2, Math.ceil(width / n)),
+          remaining = width - first;
+        for (let j = 1; j < n; j++) {
+          const start = f + first + Math.round(((j - 1) * remaining) / (n - 1));
+          const last = f + first + Math.round((j * remaining) / (n - 1)) - 1;
+          slots.push([start, Math.floor((start + last) / 2)]);
+        }
+      }
+      // Keep high-velocity features and short impulses at the project rate.
+      // A detailed foreground object travels further per update than a background particle.
+      const mag = Math.max(0.5, magnification(graph.layers.get(layer.parent)));
+      const radius = Math.max(DK.group(layer) ? 900 : 10, Math.hypot(layer.w, layer.h) / 2);
+      // Smaller features can tolerate a wider dead band. Always compare against
+      // the last value sent so slow drift accumulates instead of disappearing.
+      const thin = Math.min(layer.w, layer.h) <= 8 || layer.w * layer.h <= 2000;
+      const tolerance = (thin ? 2.4 : 1.5) / mag;
+      const eps = {
+        x: tolerance,
+        y: tolerance,
+        rotation: (tolerance * 180) / Math.PI / radius / Math.max(peak(layer, 'sx'), peak(layer, 'sy'), 1),
+        sx: tolerance / radius,
+        sy: tolerance / radius,
+        opacity: thin ? 0.032 : 0.018,
+      };
+      const detailed = layer.w * layer.h > 2500 && Math.min(layer.w, layer.h) > 24;
+      const limits = {
+        x: detailed ? 20 : 60,
+        y: detailed ? 20 : 60,
+        rotation: detailed ? 10 : 25,
+        opacity: 0.18,
+        sx: 0.28,
+        sy: 0.28,
+      };
+      const windows = slots.map(([start, center], i) => {
+        const next = slots[i + 1]?.[0] ?? to + 1;
+        const keep = new Set();
+        if (next - start > 1) {
+          for (const p of tracks) {
+            const limit = limits[p];
+            if (!limit) continue;
+            const v = DK.value(layer, p, seconds(center));
+            for (const j of [start, next - 1]) {
+              const actual = DK.value(layer, p, seconds(j));
+              if (
+                Math.abs(actual - v) > limit ||
+                (p === 'opacity' && actual !== v && (actual <= 0 || actual >= 1)) ||
+                ((p === 'sx' || p === 'sy') && Math.sign(actual) !== Math.sign(v))
+              ) {
+                for (const key of p === 'x' || p === 'y' ? ['x', 'y'] : p === 'sx' || p === 'sy' ? ['sx', 'sy'] : [p])
+                  keep.add(key);
+              }
+            }
+          }
+        }
+        return { start, center, next, keep };
+      });
+      for (const p of tracks) {
+        const reduced = [];
+        const original = keys[p];
+        for (const { start, center, next, keep } of windows) {
+          const full = keep.has(p);
+          for (let f = start; f < (full ? next : start + 1); f++) {
+            const v = DK.value(layer, p, seconds(full ? f : center));
+            if (
+              p !== 'opacity' &&
+              DK.value(layer, 'opacity', seconds(f)) <= 0 &&
+              (full ||
+                (DK.value(layer, 'opacity', seconds(center)) <= 0 &&
+                  DK.value(layer, 'opacity', seconds(next - 1)) <= 0))
+            )
+              continue;
+            const prior = reduced.at(-1)?.v;
+            const alpha = DK.clamp(DK.value(layer, 'opacity', seconds(f)), 0, 1);
+            const threshold =
+              p === 'opacity' ? eps.opacity + 0.022 * (1 - alpha) : (eps[p] || 0) / Math.sqrt(Math.max(0.15, alpha));
+            const exact =
+              hard.has(f) ||
+              (p === 'opacity' && (v <= 0 || v >= 1 || prior === 0)) ||
+              (p.startsWith('s') && v * prior <= 0);
+            if (v !== prior && (prior === undefined || exact || Math.abs(v - prior) > threshold || p === 'color'))
+              reduced.push({ v, t: seconds(f), e: 'hold' });
+          }
+        }
+        if (reduced.length && reduced.length <= Math.max(3000, original.length * 2)) keys[p] = reduced;
+      }
+      return { ...layer, keys };
+    }
+    return { ...project, layers: project.layers.map(sample) };
+  }
+
+  // Count changes to individual DisplayKit fields. Track paired transforms as
+  // a single update and account for the replicated edges of rings and glows.
+  function measure(project, standalone, samples) {
+    const tracks = [];
+    for (const { layer: l, parent, start, end } of paintOrder(project)) {
+      const has = (p) => l.keys[p]?.length;
+      const timed = l.start > (parent?.start ?? 0) || l.end < (parent?.end ?? project.duration);
+      const channels = [];
+      if (timed || has('opacity')) channels.push(['opacity']);
+      if (has('x') || has('y')) channels.push(['x', 'y']);
+      if (has('sx') || has('sy')) channels.push(['sx', 'sy']);
+      if (has('rotation')) channels.push(['rotation']);
+      if (has('color') && !DK.group(l)) channels.push(['color']);
+      if (has('text') && l.type === 'text') channels.push(['text']);
+      if (channels.length) tracks.push({ l, parent, start, end, timed, channels });
+    }
+    const totalFrames = Math.ceil(project.duration * project.fps);
+    const frames = samples ?? Math.min(totalFrames, Math.max(24, Math.floor(2500000 / Math.max(1, tracks.length))));
+    const windows = frames === totalFrames ? 1 : Math.min(16, Math.ceil(frames / 32));
+    let n = 0;
+    for (let i = 0; i < windows; i++) {
+      const size = Math.floor(((i + 1) * frames) / windows) - Math.floor((i * frames) / windows);
+      const offset = Math.floor(((i + 0.5) * totalFrames) / windows - size / 2);
+      for (const { l, parent, start, end, timed, channels } of tracks) {
+        const cache = { text: l.text, color: standalone ? l.color : null };
+        for (let j = 0; j <= size; j++) {
+          const time = Math.min((offset + j) / project.fps, project.duration);
+          if (
+            time < (parent?.start ?? 0) ||
+            (time >= (parent?.end ?? project.duration) && parent?.end < project.duration)
+          )
+            continue;
+          const hidden = time < start || (time >= end && end < project.duration);
+          for (const [p, q] of channels) {
+            if (hidden && (!timed || p !== 'opacity')) continue;
+            let a = hidden ? 0 : DK.value(l, p, time);
+            if (p === 'opacity') a = DK.clamp(a, 0, 1);
+            const b = q && DK.value(l, q, time);
+            if (cache[p] === a && (!q || cache[q] === b)) continue;
+            cache[p] = a;
+            if (q) cache[q] = b;
+            if (j) n += p === 'color' && l.type === 'ring' ? 4 : p === 'color' && l.type === 'glow' ? 16 : 1;
+          }
+        }
+      }
+    }
+    return { writes: Math.round((n * totalFrames) / frames), frames, totalFrames };
+  }
+  function delivery(project, standalone) {
+    const { writes: before, frames, totalFrames } = measure(project, standalone);
+    let after = before,
+      result = project;
+    if (before && project.fps >= 20) {
+      for (const spacing of [2.25, 3]) {
+        const candidate = schedule(project, Math.min(spacing, project.fps / 10));
+        const { writes } = measure(candidate, standalone, frames);
+        if (writes < after) {
+          result = candidate;
+          after = writes;
+        }
+        if (after <= before * 0.5 || project.fps <= 20) break;
+      }
+    }
+    return {
+      result,
+      stats: {
+        before,
+        after,
+        frames,
+        totalFrames,
+        sampled: frames !== totalFrames,
+        savedPercent: before ? Math.round((1 - after / before) * 1000) / 10 : 0,
+      },
+    };
+  }
+  DK.exportStats = (project, standalone = false) => delivery(DK.validate(project), standalone).stats;
+  DK.delivery = (project, standalone = true) => delivery(DK.validate(project), standalone).result;
+
+  function compile(project, standalone, source) {
+    const exact = DK.tree(source).layers;
     const bank = trackBank();
     const fields = [],
       build = [],
@@ -144,7 +443,11 @@
       const container = parent?.ref ?? 'stage';
       const clip = parent?.layer.type === 'clip' ? parent.layer : null;
       const animated = (prop) => l.keys[prop]?.length > 0;
-      const get = (prop) => bank.sample(l, prop);
+      const raw = exact.get(l.id);
+      const get = (prop) => {
+        const sampled = bank.sample(l, prop);
+        return raw.keys[prop] === l.keys[prop] ? sampled : '(_seek ? ' + bank.sample(raw, prop) + ' : ' + sampled + ')';
+      };
       const moves = animated('x') || animated('y');
       // A trim matching its parent's span costs no per-frame call or network write.
       const start = parent?.start ?? 0,
@@ -560,10 +863,17 @@
     }
 `;
 
-  DK.exportCS = (project, className, standalone = false) => {
+  // The export dialog reuses one immutable snapshot for class name edits and
+  // switching between exact and reduced playback.
+  DK.prepareExport = (project, standalone) => {
+    const { result, stats } = delivery(DK.validate(project), standalone);
+    return { stats, code: (name, optimize = true) => generate(project, name, standalone, optimize ? result : project) };
+  };
+  DK.exportCS = (project, className, standalone = false, optimize = true) =>
+    generate(project, className, standalone, optimize ? DK.delivery(project, standalone) : DK.validate(project));
+  function generate(project, className, standalone, targetDoc) {
     if (!DK.validClassName(className)) throw new Error('Use a unique C# class name starting with an uppercase letter.');
-    DK.validate(project);
-    const scene = compile(project, standalone);
+    const scene = compile(targetDoc, standalone, project);
     const markers = project.markers.map((m) => `        (${num(m.time)}, ${literal(m.name)}),`);
     const body = [
       ...scene.build.bodies,
@@ -624,6 +934,7 @@ ${markers.join('\n')}
     };
 ${sync}
     private float _time = -1f;
+    private bool _seek;
 ${scene.fields.join('\n')}
 
     internal ${className}(ReferenceHub viewer${standalone ? ', float canvasHeight = 1080f, int sortOrder = 310)' : ') : base(NewCanvas(310))'}
@@ -647,6 +958,7 @@ ${lifecycle}
     {
         float t = seconds >= Duration ? Duration : Mathf.Floor(Mathf.Max(0f, seconds) * Fps + .0001f) / Fps;
         if (IsDestroyed || ${standalone ? '(_spawned && !Ready) || ' : ''}_time == t) return;
+        _seek = _time < 0f || t < _time || t - _time > 1.5f/Fps || t == Duration;
         _time = t;
         ${scene.draw.calls.join('\n        ')}
     }
@@ -654,5 +966,5 @@ ${lifecycle}
 ${body}
 }
 `.replace(/^ +$/gm, '');
-  };
+  }
 })();

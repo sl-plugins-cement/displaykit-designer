@@ -154,6 +154,21 @@ globalThis.DK = (() => {
   const numeric = (v, min = -1e7, max = 1e7) => typeof v === 'number' && isFinite(v) && v >= min && v <= max;
   const hex = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
   const str = (v, max = 4096) => typeof v === 'string' && v.length <= max;
+  function freezeSelection(doc, selection, time) {
+    // Keep ancestor transforms and rectangular masks for the still used by slice effects.
+    const subset = new Set(),
+      graph = tree(doc);
+    for (const l of graph.roots(selection))
+      for (const item of [...graph.ancestors(l), ...graph.family(l)]) subset.add(item);
+    return doc.layers
+      .filter((l) => subset.has(l))
+      .map((l) => {
+        const pose = { ...l, start: 0, end: doc.duration, keys: {} };
+        for (const p in l.keys) pose[p] = value(l, p, time);
+        if (time < l.start || (time >= l.end && l.end < doc.duration)) pose.opacity = 0;
+        return pose;
+      });
+  }
   function validate(doc) {
     const check = (ok, msg) => {
       if (!ok) throw Error('Invalid project · ' + msg);
@@ -172,6 +187,7 @@ globalThis.DK = (() => {
         Array.isArray(doc.markers),
       'settings'
     );
+    if (doc.look !== undefined) check(globalThis.DK.validLook?.(doc.look), 'scene style');
     if (doc.beats)
       check(
         numeric(doc.beats.bpm, 20, 320) &&
@@ -193,6 +209,7 @@ globalThis.DK = (() => {
           !seen.has(l.id),
         'layer'
       );
+      if (l.look !== undefined) check(globalThis.DK.validLook?.(l.look), 'render style on ' + l.name);
       seen.add(l.id);
       check(
         (l.parent === null || str(l.parent, 100)) &&
@@ -241,5 +258,5 @@ globalThis.DK = (() => {
     }
     return doc;
   }
-  return { uid, layer, blank, tree, props, types, group, ease, clamp, round, value, put, validate };
+  return { uid, layer, blank, tree, freezeSelection, props, types, group, ease, clamp, round, value, put, validate };
 })();

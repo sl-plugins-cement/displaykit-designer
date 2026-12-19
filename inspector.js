@@ -171,7 +171,13 @@ const Inspector = (() => {
       '</div>' +
       '<fieldset ' +
       (frozen(l) ? 'disabled' : '') +
-      '><section>' +
+      '>' +
+      (S.sel.length === 1 && controls.editCues && CueEditor.owner(l)
+        ? '<section><button type="button" class="jump active" data-act="editCues">' +
+          icon('text') +
+          'Edit caption cues</button></section>'
+        : '') +
+      '<section>' +
       head('Transform', button('key', 'Key all transforms  I')) +
       '<label>Position</label>' +
       pair(number('x', 'X'), number('y', 'Y')) +

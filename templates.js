@@ -782,3 +782,128 @@
     }
   );
 })();
+
+// Paste a whole cue sheet while keeping text and motion editable per entry.
+(() => {
+  'use strict';
+  const { DK } = globalThis;
+  const glyphs = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+  DK.rigs.push({
+    name: 'Caption cues',
+    category: 'Titles',
+    description:
+      'Paste one caption per line for even spacing, or use “start end [x y] | text”. Times are seconds from the start of this clip. Add size and #RRGGBB after X Y to style a line. For a rectangle, enter start end x y width height #RRGGBB | box. Use \\n for a line break.',
+    fields: {
+      cues: { type: 'textarea', label: 'Captions', value: 'SIGNAL FOUND\nRECEIVING\nWELCOME' },
+      style: {
+        type: 'select',
+        label: 'Entrance',
+        value: 'type',
+        options: { cut: 'Cut', fade: 'Fade', type: 'Typewriter', decode: 'Scramble', slide: 'Slide up' },
+      },
+      color: { type: 'color', label: 'Ink', value: '#f8da97' },
+      size: { label: 'Size (px)', min: 8, max: 420, step: 1, value: 74 },
+      x: { label: 'Default X', min: 0, max: 1920, step: 1, value: 960 },
+      y: { label: 'Default Y', min: 0, max: 1080, step: 1, value: 540 },
+      speed: { label: 'Entrance (s)', min: 0.01, max: 10, value: 0.4, step: 0.01 },
+    },
+    build(o, duration, fps) {
+      const root = DK.layer('group', 'Caption cues', { x: 960, y: 540, w: 1920, h: 1080, end: duration });
+      const { cues, style, color, size, x, y, speed } = o;
+      root.cueSheet = { version: 1, duration, fps, cues, style, color, size, x, y, speed };
+      const rows = o.cues
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (!rows.length || rows.length > 200) throw Error('Enter between 1 and 200 captions.');
+      const layers = [root];
+      for (const [i, row] of rows.entries()) {
+        let start = (i * duration) / rows.length,
+          end = ((i + 1) * duration) / rows.length,
+          x = o.x,
+          y = o.y,
+          text = row,
+          color = o.color,
+          size = o.size;
+        const split = row.indexOf('|');
+        if (split >= 0) {
+          const fields = row.slice(0, split).trim().split(/\s+/);
+          if (/^#[\da-f]{6}$/i.test(fields.at(-1))) color = fields.pop();
+          const timing = fields.map(Number);
+          text = row.slice(split + 1).trim();
+          if (![2, 4, 5, 6].includes(timing.length) || timing.some((v) => !Number.isFinite(v)))
+            throw Error('Line ' + (i + 1) + ' needs start and end seconds, then optional X Y, size and ink.');
+          [start, end, x = o.x, y = o.y, size = o.size] = timing;
+          if (timing.length === 6) {
+            const [, , , , w, h] = timing;
+            if (text.toLowerCase() !== 'box' || w <= 0 || h <= 0 || start < 0 || end <= start || end > duration + 1e-6)
+              throw Error('Line ' + (i + 1) + ' needs valid times, X Y, positive width and height, and | box.');
+            layers.push(
+              DK.layer('rect', 'Panel ' + (i + 1), {
+                parent: root.id,
+                x: x - 960,
+                y: y - 540,
+                w,
+                h,
+                color,
+                start,
+                end: Math.min(end, duration),
+              })
+            );
+            continue;
+          }
+          if (size < 1 || size > 5000) throw Error('Line ' + (i + 1) + ' needs a positive font size up to 5000.');
+        }
+        text = text.replaceAll('\\n', '\n');
+        if (!text || start < 0 || end <= start || end > duration + 1e-6)
+          throw Error('Line ' + (i + 1) + ' needs text and a time range inside the clip.');
+        const lines = text.split('\n'),
+          cols = Math.max(
+            ...lines.map((line) => Array.from(line).reduce((n, c) => n + (c.codePointAt(0) > 127 ? 1 : 0.6), 0))
+          );
+        const fontSize = Math.max(1, Math.min(size, 1830 / Math.max(1, cols), 1000 / (1.15 * lines.length)));
+        const l = DK.layer('text', text.slice(0, 50).replaceAll('\n', ' '), {
+          parent: root.id,
+          x: x - 960,
+          y: y - 540,
+          color,
+          fontSize,
+          text,
+          start,
+          end: Math.min(end, duration),
+          w: Math.min(1920, Math.max(10, cols * fontSize + 12)),
+          h: fontSize * 1.15 * lines.length,
+        });
+        const rise = Math.min((end - start) * 0.6, o.speed);
+        if (o.style === 'slide') {
+          DK.put(l, 'y', start, l.y + fontSize * 0.55, 'out');
+          DK.put(l, 'y', start + rise, l.y);
+        }
+        if (o.style === 'slide' || o.style === 'fade') {
+          DK.put(l, 'opacity', start, 0, 'out');
+          DK.put(l, 'opacity', start + rise, 1);
+        }
+        if (o.style === 'type' || o.style === 'decode') {
+          const chars = Array.from(glyphs.segment(text), (g) => g.segment);
+          const ticks = Math.min(chars.length, Math.floor((end - start) * fps) - 1, Math.ceil(rise * fps), 48);
+          const symbols = 'A72K6X3?9@#';
+          for (let j = 0; j < ticks; j++) {
+            const visible = Math.floor((chars.length * j) / ticks);
+            const caption =
+              o.style === 'type'
+                ? chars.slice(0, visible).join('')
+                : chars
+                    .map((c, k) => (k < visible || /\s/.test(c) ? c : symbols[(k * 7 + j * 13) % symbols.length]))
+                    .join('');
+            DK.put(l, 'text', start + (rise * j) / ticks, caption, 'hold');
+          }
+          if (ticks > 0) DK.put(l, 'text', start + rise, text, 'hold');
+        }
+        layers.push(l);
+      }
+      // Local row numbers remain stable when the editor duplicates an entire group.
+      for (let i = 1; i < layers.length; i++) layers[i].cueRow = i - 1;
+      return layers;
+    },
+  });
+})();

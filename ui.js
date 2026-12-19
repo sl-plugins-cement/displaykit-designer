@@ -4,6 +4,7 @@ const paths = {
   artwork: 'M3 4h18v16H3ZM4 17l5-5 4 4 3-3 5 5M17 9a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
   save: 'M5 3h12l4 4v14H3V3ZM8 3v6h8V3M7 21v-8h10v8',
   open: 'M3 19 2 5h7l2 3h9v3M3 19l3-8h16l-3 8Z',
+  codeView: 'M8 6 2 12l6 6m8-12 6 6-6 6M14 3 10 21',
   export: 'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
   undo: 'M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v3',
   redo: 'M15 4l6 6-6 6m6-6H10a6 6 0 0 0-6 6v3',

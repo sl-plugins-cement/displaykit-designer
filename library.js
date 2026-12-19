@@ -6,20 +6,6 @@ function insertAsset(layers, time = S.time) {
   });
   refresh(true);
 }
-function freezeSelection() {
-  // Keep ancestor transforms and rectangular masks for the still used by slice effects.
-  const subset = new Set();
-  for (const l of S.tree.roots(selected()))
-    for (const item of [...S.tree.ancestors(l), ...S.tree.family(l)]) subset.add(item);
-  return S.doc.layers
-    .filter((l) => subset.has(l))
-    .map((l) => {
-      const pose = { ...l, start: 0, end: S.doc.duration, keys: {} };
-      for (const p in l.keys) pose[p] = value(l, p, S.time);
-      if (S.time < l.start || S.time >= l.end) pose.opacity = 0;
-      return pose;
-    });
-}
 function wrapMotion(layers, start) {
   const items = editable();
   if (!items.length || items.some((l) => l.parent !== items[0].parent))
@@ -58,10 +44,12 @@ function wrapMotion(layers, start) {
   refresh(true);
 }
 const rigValues = (rig) => Object.fromEntries(Object.entries(rig.fields).map(([k, f]) => [k, f.value]));
-function rigPreview(canvas, rig, layers, duration, source = []) {
+function rigPreview(canvas, rig, layers, duration, source = [], full = false) {
   const c = canvas.getContext('2d'),
     root = layers[0];
-  const scale = Math.min(canvas.width / Math.max(830, root.w), canvas.height / Math.max(760, root.h));
+  const scale = full
+    ? canvas.width / 1920
+    : Math.min(canvas.width / Math.max(830, root.w), canvas.height / Math.max(760, root.h));
   const subject = [...source, ...layers];
   if (rig.modifier) {
     subject.push(
@@ -132,13 +120,45 @@ function rigField(k, f) {
     f.type ? 'maxlength="' + (f.maxLength || 64) + '"' : 'step="' + f.step + '" min="' + f.min + '" max="' + f.max + '"'
   );
 }
+// Keep editing shortcuts out of saved projects. The same preset can be repeated without retyping its fields.
+// Run an insertion on the same stage and clock as the existing layers.
+function scenePreview(canvas, layers, at, duration) {
+  const ctx = canvas.getContext('2d');
+  for (const layer of layers) {
+    layer.start += at;
+    layer.end += at;
+    for (const { k } of Timeline.entries(layer)) k.t += at;
+  }
+  const doc = { ...S.doc, layers: [...S.doc.layers, ...layers] };
+  const tree = DK.tree(doc);
+  return (phase) => {
+    const time = Math.min(doc.duration, at + duration * phase);
+    ctx.setTransform(canvas.width / 1920, 0, 0, canvas.height / 1080, 0, 0);
+    ctx.fillStyle = doc.background;
+    ctx.fillRect(0, 0, 1920, 1080);
+    Stage.draw(ctx, tree, doc, time);
+  };
+}
+const rigMemory = new Map();
+let nextAction = 'edit',
+  consoleTheme;
 function addRig(rig) {
   stop();
   const start = S.doc.duration - S.time >= 0.1 ? S.time : 0;
   const span = S.doc.duration - start;
-  const source = rig.usesSelection ? freezeSelection() : [];
+  const terminal = rig.category === 'Terminal';
+  const atTime = (data) => (+data.at === round(start) ? start : +data.at);
+  const defaultDuration = Math.min(4, span);
+  const duration = (data) => (+data.duration === round(defaultDuration) ? defaultDuration : +data.duration);
   const content =
-    '<canvas id="sample" width="720" height="360"></canvas><div id="rigStatus"></div><p>' +
+    '<div class="rigLayout"><div class="sampleBox"><canvas id="sample" width="864" height="486"></canvas>' +
+    '<div class="rigTransport"><button type="button" id="rigPlay" title="Play or pause the sample">Pause</button><input id="rigScrub" aria-label="Preview position" type="range" min="0" max="1" step="any" value="0"><output id="rigTime"></output></div>' +
+    (!rig.modifier && S.doc.layers.length
+      ? '<label class="check"><input type="checkbox" name="overlayPreview" ' +
+        (nextAction === 'overlay' || rig.name === 'Caption cues' ? 'checked' : '') +
+        '> Preview over current scene</label>'
+      : '') +
+    '<div id="rigStatus"></div><p>' +
     esc(rig.description) +
     '</p>' +
     (rig.modifier
@@ -152,20 +172,66 @@ function addRig(rig) {
           : 'your selection') +
         ' in an animated group. The original keys are preserved.</p>'
       : '') +
-    field('duration', 'Duration (s)', Math.min(4, span), 'number', 'min=".1" step="any" max="' + span + '"') +
+    (rig.modifier
+      ? ''
+      : rigField('after', {
+          type: 'select',
+          label: 'After insert',
+          value: nextAction,
+          options: {
+            edit: 'Edit this layer',
+            next: 'Next clip in Library',
+            overlay: 'Overlay in Library',
+          },
+        })) +
+    (terminal
+      ? '<label class="check"><input type="checkbox" name="sync" checked> Sync console clock with timeline</label>'
+      : '') +
+    (rigMemory.has(rig) ? '<button type="button" id="reuse">Use last settings</button>' : '') +
+    '</div><div class="settingsBox">' +
+    field('at', 'Start (s)', round(start), 'number', 'step="any" min="0" max="' + round(S.doc.duration - 0.1) + '"') +
+    field(
+      'duration',
+      'Duration (s)',
+      round(defaultDuration),
+      'number',
+      'min=".1" step="any" max="' + Math.max(round(S.doc.duration), S.doc.duration) + '"'
+    ) +
+    (rig.modifier
+      ? ''
+      : '<details><summary>Placement and scale</summary>' +
+        field('placeX', 'Center X', 960, 'number', 'step="any"') +
+        field('placeY', 'Center Y', 540, 'number', 'step="any"') +
+        field('placeScale', 'Scale (%)', 100, 'number', 'step="any" min="0.1" max="10000"') +
+        '</details>') +
     Object.entries(rig.fields)
       .map(([k, f]) => rigField(k, f))
-      .join('');
+      .join('') +
+    '</div></div>';
   function build(data) {
     const options = {};
     for (const [k, f] of Object.entries(rig.fields)) options[k] = f.type ? data[k] : +data[k];
-    return rig.build(options, +data.duration, S.doc.fps, structuredClone(source));
+    const source = rig.usesSelection ? DK.freezeSelection(S.doc, selected(), atTime(data)) : [];
+    const layers = rig.build(options, duration(data), S.doc.fps, source);
+    if (!rig.modifier) {
+      const root = layers[0];
+      shiftProp(root, 'x', +data.placeX - 960);
+      shiftProp(root, 'y', +data.placeY - 540);
+      for (const prop of ['sx', 'sy']) {
+        root[prop] *= +data.placeScale / 100;
+        for (const k of root.keys[prop] || []) k.v *= +data.placeScale / 100;
+      }
+    }
+    return { layers, source };
   }
   const d = modal(
     rig.name,
     content,
     (data) => {
-      const layers = build(data);
+      const start = atTime(data);
+      if (start + duration(data) > S.doc.duration + 1e-6)
+        throw Error('Shorten this clip or increase Project duration first.');
+      const { layers } = build(data);
       if (S.doc.layers.length + layers.length > 10000)
         throw Error('Reduce the effect size or simplify the project to fit 10,000 layers');
       for (const l of layers) {
@@ -175,30 +241,88 @@ function addRig(rig) {
       }
       dedupe(layers);
       if (rig.modifier) wrapMotion(layers, start);
-      else insertAsset(layers, start + data.duration * 0.4);
+      else {
+        nextAction = data.after;
+        const cursor =
+          nextAction === 'overlay'
+            ? start
+            : nextAction === 'next'
+              ? start + duration(data)
+              : start + duration(data) * 0.4;
+        insertAsset(layers, cursor);
+        if (nextAction !== 'edit' && cursor < S.doc.duration) {
+          S.time = cursor;
+          tab('library');
+          refreshFrame();
+        }
+      }
+      rigMemory.set(rig, data);
+      if (terminal) consoleTheme = { title: data.title, palette: data.palette };
     },
-    (rig.modifier ? 'Apply at ' : 'Insert at ') + Timeline.fmt(start)
+    rig.modifier ? 'Apply motion' : 'Insert preset'
   );
   const form = d.querySelector('form'),
     c = $('#sample');
   let draw,
     spanMs,
-    last = -1;
+    last = null,
+    playing = true,
+    phase = 0;
+  const scrub = $('#rigScrub'),
+    play = $('#rigPlay'),
+    clock = $('#rigTime');
+  const show = () => {
+    if (!draw) return;
+    scrub.value = phase;
+    clock.textContent = (+form.elements.at.value + phase * +form.elements.duration.value).toFixed(2) + ' s';
+    draw(phase);
+  };
   function animate(now) {
     if (!c.isConnected || !d.open) return;
-    if (draw && now - last > 33) {
-      draw((now % spanMs) / spanMs);
+    if (draw && playing && (last === null || now - last >= 33)) {
+      if (last !== null) phase = (phase + (now - last) / spanMs) % 1;
       last = now;
+      show();
     }
     requestAnimationFrame(animate);
   }
-  form.oninput = () => {
+  play.onclick = () => {
+    playing = !playing;
+    play.textContent = playing ? 'Pause' : 'Play';
+    last = null;
+  };
+  scrub.oninput = (e) => {
+    e.stopPropagation();
+    playing = false;
+    play.textContent = 'Play';
+    phase = +scrub.value;
+    show();
+  };
+  if (terminal && consoleTheme) {
+    for (const [k, v] of Object.entries(consoleTheme)) form.elements[k].value = v;
+  }
+  form.oninput = (e) => {
+    if (terminal) {
+      if (e?.target === form.elements.clock) form.elements.sync.checked = false;
+      if (form.elements.sync.checked) form.elements.clock.value = round(+form.elements.at.value);
+    }
     if (!form.checkValidity()) return;
     const data = Object.fromEntries(new FormData(form));
     try {
-      const layers = build(data);
-      spanMs = clamp(data.duration * 1000, 600, 8000);
-      draw = rigPreview(c, rig, layers, +data.duration, source);
+      const { layers, source } = build(data);
+      spanMs = Math.max(600, data.duration * 1000);
+      draw = data.overlayPreview
+        ? scenePreview(c, layers, atTime(data), duration(data))
+        : rigPreview(
+            c,
+            rig,
+            layers,
+            duration(data),
+            source,
+            !rig.modifier && (+data.placeX !== 960 || +data.placeY !== 540 || +data.placeScale !== 100)
+          );
+      last = null;
+      show();
       $('#rigStatus').textContent =
         layers.length + ' new layers · ' + layers.reduce((n, l) => n + Timeline.entries(l).length, 0) + ' keys';
     } catch (err) {
@@ -206,6 +330,15 @@ function addRig(rig) {
       $('#rigStatus').textContent = err.message;
     }
   };
+  const reuse = form.querySelector('#reuse');
+  if (reuse)
+    reuse.onclick = () => {
+      const values = rigMemory.get(rig);
+      for (const key of [...Object.keys(rig.fields), 'placeX', 'placeY', 'placeScale', 'duration']) {
+        if (Object.hasOwn(values, key)) form.elements[key].value = values[key];
+      }
+      form.oninput();
+    };
   form.oninput();
   requestAnimationFrame(animate);
 }
