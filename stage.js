@@ -27,6 +27,7 @@ const Stage = (() => {
   };
   const local = (m, p) => pt(m.inverse(), p.x, p.y);
   const near = (p, q, d) => Math.hypot(p.x - q.x, p.y - q.y) < d;
+  const gripAt = (q) => boxes.find((b) => near(q, b.p, b.kind === 'rotate' ? 12 : 8));
   function draw(c, tree, d, t, collect = false) {
     const hit = (entry) => {
       if (!frozen(entry.l)) hits.push(entry);
@@ -75,6 +76,26 @@ const Stage = (() => {
       [1, 1],
       [-1, 1],
     ].map(([x, y]) => pt(m, (x * w) / 2, (y * h) / 2));
+  function rotationHandle(grip) {
+    // Draw in screen coordinates so the arrow stays upright and the same size at every zoom.
+    ctx.save();
+    ctx.translate(grip.x, grip.y);
+    ctx.beginPath();
+    ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = '#45257e';
+    ctx.lineWidth = 1.8;
+    ctx.lineCap = ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0, 5, Math.PI / 6, (7 * Math.PI) / 4);
+    ctx.lineTo(5, -2);
+    ctx.moveTo(1.25, -2);
+    ctx.lineTo(5, -2);
+    ctx.lineTo(5, -5.75);
+    ctx.stroke();
+    ctx.restore();
+  }
   function outline(l, active) {
     const m = vp.m.multiply(world(l));
     const pts = corners(m, l.w, l.h);
@@ -91,10 +112,7 @@ const Stage = (() => {
     const grip = { x: top.x + Math.cos(a) * 24, y: top.y + Math.sin(a) * 24 };
     line(top, grip);
     ctx.fillStyle = '#f4efff';
-    ctx.beginPath();
-    ctx.arc(grip.x, grip.y, 4, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    rotationHandle(grip);
     boxes.push({ p: grip, kind: 'rotate' });
     for (let i = 0; i < 4; i++) {
       const v = pts[i],
@@ -232,7 +250,7 @@ const Stage = (() => {
   canvas.onpointermove = (e) => {
     if (e.buttons || S.tool !== 'select' || S.full) return;
     const q = screen(e),
-      b = boxes.find((b) => near(q, b.p, 8));
+      b = gripAt(q);
     const prev = hover;
     hover = b ? null : hit(q);
     canvas.style.cursor = b?.kind === 'rotate' ? 'grab' : b ? 'nwse-resize' : hover ? 'move' : 'default';
@@ -324,7 +342,7 @@ const Stage = (() => {
       );
       return;
     }
-    const grip = boxes.find((b) => near(q, b.p, 8));
+    const grip = gripAt(q);
     let l = grip ? current() : hit(q);
     if (l && !grip) {
       const ancestor = S.tree.ancestors(l).find((p) => S.sel.includes(p.id));

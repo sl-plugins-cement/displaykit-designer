@@ -165,3 +165,78 @@ test('translation templates retain their placeholders and have unique keys', () 
   for (const file of ['zh-library', 'zh-dialogs', 'zh'])
     vm.runInNewContext(fs.readFileSync(require.resolve('./' + file + '.js'), 'utf8'), { registerZh });
 });
+
+const LayerOrder = require('./layer-order.js');
+test('Shift extends and contracts a range in visible row order with the target active', () => {
+  const visible = ['g', 'c', 'b', 'a'];
+  assert.deepEqual(LayerOrder.range(visible, 'a', 'c'), ['a', 'b', 'c']);
+  assert.deepEqual(LayerOrder.range(visible, 'a', 'b'), ['a', 'b']);
+  assert.deepEqual(LayerOrder.range(visible, 'c', 'a', ['g', 'a']), ['g', 'c', 'b', 'a']);
+  assert.deepEqual(LayerOrder.range(visible, 'filtered', 'b'), ['b']);
+});
+
+test('dragging a selection respects paint order, selected ancestors, locks and cycles', () => {
+  const group = DK.layer('group', 'Container');
+  const clip = DK.layer('clip', 'Mask', { parent: group.id });
+  const shape = DK.layer('ellipse', 'Nested', { parent: clip.id });
+  const locked = DK.layer('group', 'Locked', { locked: true });
+  const blocked = DK.layer('rect', 'Blocked', { parent: locked.id });
+  const other = DK.layer('rect', 'Top');
+  // The flat storage order can differ from the visible sibling order after nesting.
+  const doc = { ...DK.blank(), layers: [group, locked, other, shape, clip, blocked] };
+  const tree = DK.tree(doc);
+  const moving = LayerOrder.movable(tree, [other.id, blocked.id, shape.id, clip.id]);
+  assert.deepEqual(moving, [clip, other]);
+  assert.equal(LayerOrder.canDrop(tree, moving, locked), false);
+  assert.equal(LayerOrder.canDrop(tree, moving, clip, shape), false);
+  assert.equal(LayerOrder.canDrop(tree, [group], clip), false);
+  assert.equal(LayerOrder.canDrop(tree, moving, group, clip), false);
+  assert.equal(LayerOrder.canDrop(tree, moving, group), true);
+  assert.equal(LayerOrder.canDrop(tree, moving, null), true);
+  doc.layers = LayerOrder.insert(doc.layers, moving);
+  for (const l of moving) l.parent = null;
+  assert.deepEqual(DK.tree(doc).children(), [group, locked, clip, other]);
+  assert.equal(shape.parent, clip.id);
+  DK.validate(doc);
+});
+
+test('all four ordering commands preserve selection order within each parent independently', () => {
+  const a = { parent: null },
+    b = { parent: null },
+    c = { parent: null },
+    d = { parent: null },
+    e = { parent: null };
+  const child = { parent: 'p' },
+    sibling = { parent: 'p' };
+  const initial = [a, child, b, c, sibling, d, e];
+  const run = (forward, all) => {
+    const layers = [...initial];
+    LayerOrder.arrange(layers, [d, child, b, c], forward, all);
+    return layers;
+  };
+  assert.deepEqual(run(true, false), [a, sibling, e, b, child, c, d]);
+  assert.deepEqual(run(false, false), [b, child, c, d, sibling, a, e]);
+  assert.deepEqual(run(true, true), [a, sibling, e, b, child, c, d]);
+  assert.deepEqual(run(false, true), [b, child, c, d, sibling, a, e]);
+  const layers = [a, b, c, d, e];
+  LayerOrder.arrange(layers, [d, b], true, false);
+  assert.deepEqual(layers, [a, c, b, e, d]);
+  LayerOrder.arrange(layers, [d, b], false, true);
+  assert.deepEqual(layers, [b, d, a, c, e]);
+  LayerOrder.arrange(layers, [d, b], true, true);
+  assert.deepEqual(layers, [a, c, e, b, d]);
+});
+
+test('a group keeps its swatch after receiving a layer, reordering, and reopening', () => {
+  const part = DK.layer('rect', 'Part');
+  const group = DK.layer('group', 'Group');
+  const doc = { ...DK.blank(), layers: [part, group] };
+  const tint = (doc, layer) => LayerOrder.colorIndex(DK.tree(doc), layer, 6);
+  const original = tint(doc, group);
+  doc.layers = LayerOrder.insert(doc.layers, [part]);
+  part.parent = group.id;
+  assert.equal(tint(doc, group), original);
+  assert.equal(tint(doc, part), original);
+  const opened = JSON.parse(JSON.stringify(doc));
+  assert.equal(tint(opened, opened.layers[1]), original);
+});

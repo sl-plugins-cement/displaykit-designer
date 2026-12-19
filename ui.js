@@ -1,5 +1,8 @@
 'use strict';
 const paths = {
+  front: 'M4 4h16M6 14l6-6 6 6M12 8v12',
+  back: 'M4 20h16M6 10l6 6 6-6M12 16V4',
+  outdent: 'M3 5h18M3 19h18M12 10h9M12 14h9M8 9l-4 3 4 3',
   beat: 'M2 13h5l3-9 4 16 3-9 2 2h3',
   artwork: 'M3 4h18v16H3ZM4 17l5-5 4 4 3-3 5 5M17 9a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
   save: 'M5 3h12l4 4v14H3V3ZM8 3v6h8V3M7 21v-8h10v8',
@@ -122,8 +125,7 @@ const snapTime = (t) =>
   t >= S.doc.duration ? S.doc.duration : clamp(Math.round(t * S.doc.fps) / S.doc.fps, 0, S.doc.duration);
 const fnum = (n) => +n.toFixed(3);
 const at = (l, p) => l.keys[p]?.find((k) => Math.abs(k.t - S.time) < 0.000001);
-const tint = (l) =>
-  swatches[(S.doc.layers.indexOf(S.tree.ancestors(l).at(-1) || l) + swatches.length) % swatches.length];
+const tint = (l) => swatches[LayerOrder.colorIndex(S.tree, l, swatches.length)];
 const repeat = (n, f) => Array.from({ length: n }, (_, i) => f(i)).join('');
 const controls = {};
 function drag(e, move, end = () => {}) {
