@@ -240,3 +240,70 @@ test('a group keeps its swatch after receiving a layer, reordering, and reopenin
   const opened = JSON.parse(JSON.stringify(doc));
   assert.equal(tint(opened, opened.layers[1]), original);
 });
+
+test('playback and plugin wrap the same native scene without changing manual or Kit exports', () => {
+  const s = create({ duration: 4, audioPath: 'audio/theme.wav' });
+  s.add('text', 'Caption', { text: 'Hello' });
+  const plan = DK.prepareExport(s.doc, true);
+  const manual = plan.code('Intro');
+  assert.equal(manual, DK.exportCS(s.doc, 'Intro', true, true, { mode: 'layer' }));
+  assert.doesNotMatch(manual, /LabApi|static void Play/);
+  assert.match(DK.exportCS(s.doc, 'Intro', false), /class Intro : DkLayer/);
+  const playback = plan.code('Intro', true, { mode: 'playback' });
+  assert.match(playback, /public static void Play\(Player player\)/);
+  assert.match(playback, /AudioPath is metadata only/);
+  assert.doesNotMatch(playback, /Plugin<|\.Joined \+=/);
+  const renderer = (code) => code.slice(code.indexOf('    internal void Render'));
+  assert.equal(renderer(playback), renderer(manual));
+  for (const trigger of ['join', 'spawn', 'round']) {
+    const options = { mode: 'plugin', trigger };
+    const code = plan.code('Intro', false, options);
+    assert.equal(code, DK.exportCS(s.doc, 'Intro', true, false, options));
+    assert.match(code, /IntroPlugin : LabApi.Loader.Features.Plugins.Plugin<IntroConfig>/);
+    assert.equal(code.match(/Trigger \{ get; set; \} = PlaybackTrigger\.(\w+);/)[1].toLowerCase(), trigger);
+    assert.deepEqual(DK.readProject(DK.embedProject(code, s.doc)), s.doc);
+  }
+});
+
+test('export rejects invalid modes, names and triggers before emitting C#', () => {
+  const doc = DK.blank();
+  const emit = (name, mode, trigger, standalone = true) =>
+    DK.exportCS(doc, name, standalone, false, { mode, trigger });
+  assert.throws(() => emit('Intro', 'unknown'), /mode/);
+  assert.throws(() => emit('Intro', 'plugin', 'join; }'), /trigger/);
+  assert.throws(() => emit('Intro', 'plugin', 'constructor'), /trigger/);
+  assert.throws(() => emit('Intro', 'playback', 'join', false), /native/);
+  assert.throws(() => emit('Stop', 'playback'), /class name/);
+  assert.match(emit('Stop', 'layer'), /class Stop :/);
+});
+
+test('CLI defaults to one-call playback and preserves existing files on incompatible flags', (t) => {
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { spawnSync } = require('node:child_process');
+  const dir = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'dk-export-'));
+  const input = path.join(dir, 'scene.dk.json');
+  const output = path.join(dir, 'scene.cs');
+  const doc = DK.blank();
+  fs.writeFileSync(input, JSON.stringify(doc));
+  t.after(() => {
+    for (const file of [input, output]) fs.rmSync(file, { force: true });
+    fs.rmdirSync(dir);
+  });
+  function run(...args) {
+    return spawnSync(process.execPath, [require.resolve('./studio.cjs'), 'cs', input, output, ...args], { encoding: 'utf8' });
+  }
+  const read = () => fs.readFileSync(output, 'utf8');
+  assert.equal(run().status, 0);
+  assert.match(read(), /SequenceLayer.Play\(player\)/);
+  assert.equal(run('--layer').status, 0);
+  assert.doesNotMatch(read(), /LabApi/);
+  assert.equal(run('--plugin', '--trigger', 'round', '--editable').status, 0);
+  assert.match(read(), / = PlaybackTrigger.Round;/);
+  assert.deepEqual(DK.readProject(read()), doc);
+  const saved = read();
+  for (const args of [['--kit', '--plugin'], ['--trigger', 'spawn'], ['--plugin', '--trigger', 'bad']]) {
+    assert.notEqual(run(...args).status, 0);
+    assert.equal(read(), saved);
+  }
+});

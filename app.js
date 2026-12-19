@@ -658,24 +658,38 @@ function exportCode() {
   const estimates = new Map();
   const dialog = modal(
     'Export C#',
-    field('className', 'Class name', title) +
-      '<label class="field"><span>' +
-      tr('Target') +
-      '</span><select name="target"><option value="native">' +
-      tr('Standalone DisplayKit 15.0') +
-      '</option><option value="kit">ReinforcementsSystem 15.0</option></select></label>' +
-      '<label class="network"><input type="checkbox" name="editable"> ' +
+    '<div class="exportFields">' +
+      rigField('target', {
+        type: 'select',
+        label: 'Export mode',
+        value: 'playback',
+        options: {
+          playback: 'Standalone playback',
+          plugin: 'Complete LabAPI plugin',
+          native: 'DisplayKit layer (advanced)',
+          kit: 'ReinforcementsSystem 15.0',
+        },
+      }) +
+      field('className', 'Class name', title, 'text', 'spellcheck="false" maxlength="128"') +
+      rigField('trigger', {
+        type: 'select',
+        label: 'Play on',
+        value: 'join',
+        options: { join: 'Player join', spawn: 'Player spawn', round: 'Round start' },
+      }) +
+      '</div><div class="exportUsage"><code id="playCall"></code><p id="hint"></p>' +
+      '<p id="requirements"></p></div><p id="exportError" role="alert" hidden></p>' +
+      '<div class="exportOptions"><label class="network"><input type="checkbox" name="editable"> ' +
       tr('Include editable project in .cs') +
       '</label>' +
       '<label class="network"><input type="checkbox" name="optimize" checked> ' +
       tr('Reduce network updates') +
-      '</label><p>' +
+      '</label></div><p>' +
       tr('Motion can hold for up to three frames. Text and cuts keep their timing. Uncheck for every original frame.') +
       '</p><p id="measure"></p>' +
-      '<div id="summary"></div><textarea id="source" aria-label="' +
+      '<div id="summary" role="status"></div><textarea id="source" aria-label="' +
       tr('Generated C# source') +
-      '" readonly spellcheck="false"></textarea>' +
-      '<p id="hint"></p>',
+      '" readonly spellcheck="false"></textarea>',
     (a) => {
       if (!source) return false;
       download(source, a.className + '.cs', 'text/plain;charset=utf-8');
@@ -685,25 +699,46 @@ function exportCode() {
     '<button type="button" data-act="copyCS">' + icon('duplicate') + ' ' + tr('Copy code') + '</button>'
   );
   const form = dialog.querySelector('form');
+  const { target, trigger, className } = form.elements;
   const submit = form.querySelector('[type=submit]'),
     copy = form.querySelector('[data-act=copyCS]');
   let worker,
     revision = 0,
     timer,
     initialized = false;
+  function usage() {
+    const playback = target.value === 'playback';
+    const plugin = target.value === 'plugin';
+    trigger.closest('label').hidden = trigger.disabled = !plugin;
+    const call = $('#playCall');
+    call.hidden = !playback || !DK.validClassName(className.value);
+    call.textContent = call.hidden ? '' : 'DisplayKitDesigner.' + className.value + '.Play(player);';
+    $('#hint').textContent = playback
+      ? tr(
+          'Pass a LabAPI Player on the main thread. Playback handles client readiness, timeout and cleanup. Call Stop(player) to cancel and StopAll() in Disable().'
+        )
+      : plugin
+        ? tr(
+            'Compile this file as a LabAPI plugin and install the DLL. It subscribes to the selected event and stops all playback on disable. Change the trigger later in config.yml.'
+          )
+        : tr(
+            'Create one layer per viewer. Call SpawnTo next frame, wait for Ready with a timeout, then call Render(elapsedSeconds). Call Destroy on completion or interruption.'
+          );
+    $('#requirements').textContent =
+      (playback || plugin
+        ? tr('Reference LabAPI, Northwood.SCPSL, Unity and Mirror from SCP:SL 15.0. ')
+        : target.value === 'native'
+          ? tr('Requires Northwood.SCPSL, Unity and Mirror. ')
+          : tr('Place in DisplayKitUi on release/15.0. ')) +
+      tr('AudioPath stores a path only. Your host handles audio playback.');
+  }
   function finish({ id, source: code, stats, error }) {
     if (id !== revision || !dialog.open) return;
     source = code && form.elements.editable.checked ? DK.embedProject(code, d) : code || '';
-    const standalone = form.elements.target.value === 'native';
     const optimized = form.elements.optimize.checked;
-    $('#hint').textContent =
-      tr(error) ||
-      (standalone
-        ? tr('Requires Northwood.SCPSL, Unity and Mirror. ')
-        : tr('Place in DisplayKitUi on release/15.0. ')) +
-        tr(
-          'Create for one viewer, call SpawnTo next frame, wait for Ready, then Render(elapsedSeconds). Call Destroy on completion or interruption. Your host plays any audio separately.'
-        );
+    if (error) $('#playCall').hidden = true;
+    $('#exportError').hidden = !error;
+    $('#exportError').textContent = error ? tr(error) : '';
     $('#measure').textContent = stats
       ? tr('Estimated animation property writes per viewer · ') +
         stats.before.toLocaleString() +
@@ -733,21 +768,25 @@ function exportCode() {
   }
   function run(id) {
     if (!dialog.open || id !== revision) return;
-    const standalone = form.elements.target.value === 'native';
+    const standalone = target.value !== 'kit';
+    const options = {
+      mode: target.value === 'native' || !standalone ? 'layer' : target.value,
+      trigger: trigger.value,
+    };
     const optimize = form.elements.optimize.checked;
-    const name = form.elements.className.value;
+    const name = className.value;
     try {
       if (!DK.validClassName(name))
         throw Error('Choose a unique class name starting with a capital letter. Use letters, digits and underscores.');
       scene ||= DK.bake(DK.validate(d));
       if (worker) {
-        worker.postMessage({ project: initialized ? undefined : scene, id, name, standalone, optimize });
+        worker.postMessage({ project: initialized ? undefined : scene, id, name, standalone, optimize, options });
         initialized = true;
         return;
       }
       if (!estimates.has(standalone)) estimates.set(standalone, DK.prepareExport(scene, standalone));
       const plan = estimates.get(standalone);
-      finish({ id, source: plan.code(name, optimize), stats: plan.stats });
+      finish({ id, source: plan.code(name, optimize, options), stats: plan.stats });
     } catch (err) {
       finish({ id, error: err.message });
     }
@@ -756,14 +795,16 @@ function exportCode() {
     const id = ++revision;
     clearTimeout(timer);
     source = '';
+    usage();
     submit.disabled = copy.disabled = true;
-    $('#source').value = $('#hint').textContent = $('#measure').textContent = '';
+    $('#exportError').hidden = true;
+    $('#source').value = $('#measure').textContent = '';
     $('#summary').textContent = tr('Preparing DisplayKit layers…');
     timer = setTimeout(() => run(id), id === 1 ? 10 : 200);
   }
   if (location.protocol !== 'file:' && typeof Worker !== 'undefined') {
     try {
-      worker = new Worker('export-worker.js?v=20261219-3');
+      worker = new Worker('export-worker.js?v=20261219-5');
       worker.onmessage = (e) => finish(e.data);
       worker.onerror = () => {
         worker?.terminate();

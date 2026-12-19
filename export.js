@@ -867,12 +867,18 @@
   // switching between exact and reduced playback.
   DK.prepareExport = (project, standalone) => {
     const { result, stats } = delivery(DK.validate(project), standalone);
-    return { stats, code: (name, optimize = true) => generate(project, name, standalone, optimize ? result : project) };
+    return {
+      stats,
+      code: (name, optimize = true, options) =>
+        generate(project, name, standalone, optimize ? result : project, options),
+    };
   };
-  DK.exportCS = (project, className, standalone = false, optimize = true) =>
-    generate(project, className, standalone, optimize ? DK.delivery(project, standalone) : DK.validate(project));
-  function generate(project, className, standalone, targetDoc) {
+  DK.exportCS = (project, className, standalone = false, optimize = true, options) =>
+    generate(project, className, standalone, optimize ? DK.delivery(project, standalone) : DK.validate(project), options);
+  function generate(project, className, standalone, targetDoc, { mode = 'layer', trigger = 'join' } = {}) {
     if (!DK.validClassName(className)) throw new Error('Use a unique C# class name starting with an uppercase letter.');
+    if (mode !== 'layer' && !standalone) throw Error('Playback requires native DisplayKit.');
+    const host = mode === 'layer' ? null : DK.playbackSource(className, mode, trigger);
     const scene = compile(targetDoc, standalone, project);
     const markers = project.markers.map((m) => `        (${num(m.time)}, ${literal(m.name)}),`);
     const body = [
@@ -909,21 +915,22 @@
       : `
     internal void SpawnTo(ReferenceHub viewer) => SpawnTo(Canvas, viewer);
     internal bool Ready => IsConstructed(Canvas);`;
-    return `// DisplayKit Designer — ${comment(project.name)}
-${project.credit ? '// ' + comment(project.credit) + '\n' : ''}${target}
+    const guide = host?.guide ?? `${target}
 // Create one new ${className}(viewer). Call SpawnTo(viewer) on the next frame, then
 // wait for Ready with a timeout. Start optional AudioPath playback in the host
 // and call Render(elapsedSeconds) with the same clock. Destroy the layer and
-// release the audio at Duration, on cancellation, disconnect or round reset.
+// release the audio at Duration, on cancellation, disconnect or round reset.`;
+    return `// DisplayKit Designer — ${comment(project.name)}
+${project.credit ? '// ' + comment(project.credit) + '\n' : ''}${guide}
 #nullable enable
 using DisplayKit.Elements;
 using DisplayKit.Enums;
 using UnityEngine;
 ${standalone ? 'using UnityEngine.UIElements;' : 'using ReinforcementsSystem.DisplayKitUi.Kit;\nusing P = ReinforcementsSystem.DisplayKitUi.Kit.Primitives;'}
 
-namespace ${standalone ? 'DisplayKitDesigner' : 'ReinforcementsSystem.DisplayKitUi'};
+${host ? host.imports + '\n\n' : ''}namespace ${standalone ? 'DisplayKitDesigner' : 'ReinforcementsSystem.DisplayKitUi'};
 
-internal sealed class ${className} : ${standalone ? 'System.IDisposable' : 'DkLayer'}
+${host ? 'public' : 'internal'} sealed class ${className} : ${standalone ? 'System.IDisposable' : 'DkLayer'}
 {
     internal const float Duration = ${num(project.duration)};
     internal const int Fps = ${project.fps};
@@ -952,7 +959,7 @@ ${scene.fields.join('\n')}
         }
     }
 
-${lifecycle}
+${lifecycle}${host?.methods ?? ''}
 
     internal void Render(float seconds)
     {
@@ -965,6 +972,6 @@ ${lifecycle}
 
 ${body}
 }
-`.replace(/^ +$/gm, '');
+${host?.plugin ?? ''}`.replace(/^ +$/gm, '');
   }
 })();

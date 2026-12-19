@@ -212,7 +212,14 @@ registerZh({
   'Create copies': '创建副本',
   'Class name': '类名',
   Target: '目标',
-  'Standalone DisplayKit 15.0': '独立版 DisplayKit 15.0',
+  'Export mode': '导出模式',
+  'Standalone playback': '独立播放',
+  'Complete LabAPI plugin': '完整 LabAPI 插件',
+  'DisplayKit layer (advanced)': 'DisplayKit 图层（高级）',
+  'Play on': '播放时机',
+  'Player join': '玩家加入',
+  'Player spawn': '玩家出生',
+  'Round start': '回合开始',
   'Include editable project in .cs': '在 .cs 文件内嵌可编辑项目',
   'Reduce network updates': '减少网络更新',
   'Motion can hold for up to three frames. Text and cuts keep their timing. Uncheck for every original frame.':
@@ -225,8 +232,16 @@ registerZh({
   'Preparing DisplayKit layers…': '正在准备 DisplayKit 图层…',
   'Requires Northwood.SCPSL, Unity and Mirror. ': '需要 Northwood.SCPSL、Unity 和 Mirror。',
   'Place in DisplayKitUi on release/15.0. ': '请放到 release/15.0 分支的 DisplayKitUi 目录下。',
-  'Create for one viewer, call SpawnTo next frame, wait for Ready, then Render(elapsedSeconds). Call Destroy on completion or interruption. Your host plays any audio separately.':
-    '为每位观众创建实例，在下一帧调用 SpawnTo，等待 Ready 后再调用 Render(elapsedSeconds)。结束或中断时调用 Destroy。音频需由宿主程序单独播放。',
+  'Pass a LabAPI Player on the main thread. Playback handles client readiness, timeout and cleanup. Call Stop(player) to cancel and StopAll() in Disable().':
+    '在主线程传入 LabAPI 的 Player 对象。播放器会等待客户端就绪，自动处理超时并清理资源。要取消播放，请调用 Stop(player)。请在插件的 Disable() 中调用 StopAll()。',
+  'Compile this file as a LabAPI plugin and install the DLL. It subscribes to the selected event and stops all playback on disable. Change the trigger later in config.yml.':
+    '将此文件编译为 LabAPI 插件并安装生成的 DLL。插件会在所选事件发生时自动播放，禁用时停止所有播放。之后可在 config.yml 中修改播放时机。',
+  'Create one layer per viewer. Call SpawnTo next frame, wait for Ready with a timeout, then call Render(elapsedSeconds). Call Destroy on completion or interruption.':
+    '为每位玩家创建一个图层实例。下一帧调用 SpawnTo，等待 Ready 并设置超时。就绪后调用 Render(elapsedSeconds)，结束或中断时调用 Destroy。',
+  'Reference LabAPI, Northwood.SCPSL, Unity and Mirror from SCP:SL 15.0. ':
+    '请引用 SCP:SL 15.0 的 LabAPI、Northwood.SCPSL、Unity 和 Mirror。',
+  'AudioPath stores a path only. Your host handles audio playback.':
+    'AudioPath 只记录路径，音频需由宿主程序另行播放。',
   'Estimated animation property writes per viewer · ': '每位观众预计的动画属性写入次数 · ',
   ' ({0}% saved)': '（减少 {0}%）',
   ' · exact playback': ' · 逐帧播放',
